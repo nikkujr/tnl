@@ -48,99 +48,112 @@
       <p>No packages defined yet.</p>
     }
   </section>
-  @if (session()?.role === 'ADMIN') {
-    <form
-      class="panel package-form"
-      #packageForm="ngForm"
-      (ngSubmit)="packageForm.valid && componentsValid() && save()"
-    >
-      <h3>{{ editing ? 'Edit package' : 'Create package' }}</h3>
-      <div class="fields">
-        <label>Name<input data-validation-field="name" name="name" [(ngModel)]="form.name" required minlength="2" /></label
-        ><label
-          >Selling price<input data-validation-field="sellingPrice"
-            name="price"
-            type="number"
-            min="0.01"
-            step="0.01"
-            [(ngModel)]="form.sellingPrice"
-            required /></label
-        ><label
-          >Commission type<select data-validation-field="commissionType" name="type" [(ngModel)]="form.commissionType">
-            <option value="FIXED">Fixed peso amount</option>
-            <option value="PERCENTAGE">Percentage of package price</option>
-          </select></label
-        ><label
-          >Commission value<input data-validation-field="commissionValue"
-            name="commission"
-            type="number"
-            min="0"
-            [max]="form.commissionType === 'PERCENTAGE' ? 100 : 9999999999"
-            step="0.01"
-            [(ngModel)]="form.commissionValue"
-            required /></label
-        ><label class="wide"
-          >Description<textarea data-validation-field="description" name="description" [(ngModel)]="form.description"></textarea>
-        </label>
-      </div>
-      <label><input data-validation-field="active" name="active" type="checkbox" [(ngModel)]="form.active" />Active offer</label>
-      <div class="components-heading">
-        <div>
-          <h3>Components</h3>
-          <p>Choose the products and units included in each package.</p>
-        </div>
-        <button
-          type="button"
-          class="add-component" data-validation-field="components" [attr.data-validation-error]="!form.components.length ? 'Add at least one component.' : null"
-          [disabled]="busy() || form.components.length >= 50"
-          (click)="openComponentPicker()"
-        >
-          <app-icon name="plus" />Add component
-        </button>
-      </div>
-      @for (c of form.components; track $index; let i = $index) {
-        <div class="component-row">
-          <span class="component-icon"><app-icon name="products" /></span>
-          <div class="component-name">
-            <strong>{{ productName(c.productId) }}</strong>
-            <button
-              type="button"
-              class="change-product"
-              [disabled]="busy()"
-              (click)="openComponentPicker(i)"
-            >
-              Change product
-            </button>
-          </div>
-          <label
-            >Units per package<input [attr.data-validation-field]="'components.' + i + '.quantity'"
-              [name]="'quantity' + i"
-              type="number"
-              min="1"
-              max="10000"
-              step="1"
-              [(ngModel)]="c.quantity"
-              required /></label
-          ><button type="button" (click)="form.components.splice(i, 1)" [disabled]="busy()">
-            Remove
-          </button>
-        </div>
-      } @empty {
-        <div class="components-empty">
-          <app-icon name="catalog" /><strong>No components added</strong>
-          <p>Use Add component to choose a product.</p>
-        </div>
-      }
-      <div class="actions package-form-actions">
-        <button class="primary" [disabled]="busy()">
-          Save package
-        </button>
-      </div>
-    </form>
-  }
 </div>
 
 @if (session()?.role === 'ADMIN') {
+  <dialog
+    #packageDialog
+    class="package-dialog"
+    aria-labelledby="package-dialog-title"
+    (cancel)="busy() ? $event.preventDefault() : undefined"
+    (close)="packageOpen.set(false)"
+  >
+    @if (packageOpen()) {
+      <form
+        class="panel package-form"
+        #packageForm="ngForm"
+        (ngSubmit)="packageForm.valid && componentsValid() && save()"
+      >
+        <h3 id="package-dialog-title">{{ editing ? 'Edit package' : 'Create package' }}</h3>
+        <div class="fields">
+          <label>Name<input data-validation-field="name" name="name" [(ngModel)]="form.name" required minlength="2" /></label
+          ><label
+            >Selling price<input data-validation-field="sellingPrice"
+              name="price"
+              type="number"
+              min="0.01"
+              step="0.01"
+              [(ngModel)]="form.sellingPrice"
+              required /></label
+          ><label
+            >Commission type<select data-validation-field="commissionType" name="type" [(ngModel)]="form.commissionType">
+              <option value="FIXED">Fixed peso amount</option>
+              <option value="PERCENTAGE">Percentage of package price</option>
+            </select></label
+          ><label
+            >Commission value<input data-validation-field="commissionValue"
+              name="commission"
+              type="number"
+              min="0"
+              [max]="form.commissionType === 'PERCENTAGE' ? 100 : 9999999999"
+              step="0.01"
+              [(ngModel)]="form.commissionValue"
+              required /></label
+          ><label class="wide"
+            >Description<textarea data-validation-field="description" name="description" [(ngModel)]="form.description"></textarea>
+          </label>
+        </div>
+        <label><input data-validation-field="active" name="active" type="checkbox" [(ngModel)]="form.active" />Active offer</label>
+        <div class="components-heading">
+          <div>
+            <h3>Components</h3>
+            <p>Choose the products and units included in each package.</p>
+          </div>
+          <button
+            type="button"
+            class="add-component" data-validation-field="components" [attr.data-validation-error]="!form.components.length ? 'Add at least one component.' : null"
+            [disabled]="busy() || form.components.length >= 50"
+            (click)="openComponentPicker()"
+          >
+            <app-icon name="plus" />Add component
+          </button>
+        </div>
+        @for (c of form.components; track $index; let i = $index) {
+          <div class="component-row">
+            <span class="component-icon"><app-icon name="products" /></span>
+            <div class="component-name">
+              <strong>{{ productName(c.productId) }}</strong>
+              <button
+                type="button"
+                class="change-product"
+                [disabled]="busy()"
+                (click)="openComponentPicker(i)"
+              >
+                Change product
+              </button>
+            </div>
+            <label
+              >Units per package<input [attr.data-validation-field]="'components.' + i + '.quantity'"
+                [name]="'quantity' + i"
+                type="number"
+                min="1"
+                max="10000"
+                step="1"
+                [(ngModel)]="c.quantity"
+                required /></label
+            ><button type="button" (click)="form.components.splice(i, 1)" [disabled]="busy()">
+              Remove
+            </button>
+          </div>
+        } @empty {
+          <div class="components-empty">
+            <app-icon name="catalog" /><strong>No components added</strong>
+            <p>Use Add component to choose a product.</p>
+          </div>
+        }
+        @if (saveError()) {
+          <p class="error" role="alert">{{ saveError() }}</p>
+        }
+        <div class="actions package-form-actions">
+          <button type="button" [disabled]="busy()" (click)="packageDialog.close()">Cancel</button>
+          <button class="primary" [disabled]="busy()">
+            Save package
+          </button>
+        </div>
+      </form>
+    }
+  </dialog>
+
   <dialog
     #componentDialog
     class="component-dialog"

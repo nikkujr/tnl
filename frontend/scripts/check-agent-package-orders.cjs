@@ -13,7 +13,7 @@ async function main() {
   try {
     for (const [role, width] of [['AGENT', 1440], ['AGENT', 390], ['AGENT', 320], ['ADMIN', 1440], ['ADMIN', 390]]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
-      let submitted, updated, converted;
+      let submitted, updated, converted, savedPackage;
       await page.addInitScript((role) => {
         sessionStorage.setItem('tnl_access_token', 'order-layout-fixture');
         sessionStorage.setItem('tnl_user', JSON.stringify({ id: role === 'ADMIN' ? 1 : 2, email: 'staff@example.test', fullName: 'Jamie Co', role }));
@@ -25,8 +25,13 @@ async function main() {
         if (endpoint === 'dashboard') data = { notifications: [], monthlyRevenue: [], totalOrders: 0, pendingOrders: 0, completedOrders: 0, revenue: 0, totalCustomers: 1, totalProducts: 1, lowStockProducts: 0 };
         if (endpoint === 'customers') data = [{ id: 1, fullName: 'Sam Rivera', email: 'customer@example.test', phone: '09123456789', address: '123 Example Street', assignedAgentId: 2 }];
         if (endpoint === 'products') data = [product];
+        if (endpoint === 'catalog') data = [{ ...product, kind: 'PRODUCT', available: 100 }];
         if (endpoint === 'agents') data = [{ id: 2, fullName: 'Jamie Co', email: 'staff@example.test', active: true }];
         if (endpoint === 'packages') data = [pack, { ...pack, id: 2, name: 'Sold out package', available: 0, components: [{ productId: 2, productName: 'Pen', quantity: 1 }] }, percentagePack, roundingPack];
+        if (endpoint === 'packages' && request.method() === 'POST') {
+          savedPackage = request.postDataJSON();
+          return route.fulfill({ status: 201, json: { data: { id: 5 } } });
+        }
         if (endpoint === 'orders/1') {
           if (request.method() === 'PUT') updated = request.postDataJSON();
           data = { id: 1, trackingNumber: 'TNL-OFFICE', customerId: 1, agentId: null, agentName: null, items: [], packages: [{ packageId: 1, name: pack.name, quantity: 1, components: pack.components, sellingPrice: 1000 }], total: 1000, origin: 'LIVE', orderStatus: 'PENDING', deliveryStatus: null, paymentStatus: 'UNPAID', paymentMethod: 'Bank transfer', deliveryAddress: '123 Example Street', history: [], deliveryEvents: [] };
@@ -135,8 +140,45 @@ async function main() {
         await page.getByRole('button', { name: 'Convert to pending order' }).click();
         await page.waitForURL('**/orders/1');
         assert.equal(converted, true, 'Unassigned customer request cannot convert');
+
+        await page.goto(`${base}/packages`);
+        const newPackage = page.getByRole('button', { name: 'New package', exact: true });
+        const createPackage = page.getByRole('dialog', { name: 'Create package' });
+        await newPackage.click();
+        await createPackage.waitFor();
+        const bounds = await createPackage.boundingBox();
+        assert(bounds.y >= 0 && bounds.y + bounds.height <= 900);
+        const name = createPackage.getByLabel('Name', { exact: true });
+        assert.equal(await name.evaluate((input) => document.activeElement === input), true);
+        await name.fill('QA package');
+        await createPackage.getByLabel('Selling price').fill('275');
+        await createPackage.getByRole('button', { name: 'Add component', exact: true }).click();
+        const componentPicker = page.getByRole('dialog', { name: 'Add component' });
+        await componentPicker.getByRole('radio', { name: 'Select Notebook' }).check();
+        await componentPicker.getByRole('button', { name: 'Add to package' }).click();
+        await componentPicker.waitFor({ state: 'hidden' });
+        await createPackage.getByText('Notebook', { exact: true }).waitFor();
+        if (process.env.LAYOUT_SCREENSHOT_DIR) {
+          await page.screenshot({ path: path.join(process.env.LAYOUT_SCREENSHOT_DIR, `create-package-${width}.png`) });
+        }
+        await createPackage.getByRole('button', { name: 'Save package' }).click();
+        await createPackage.waitFor({ state: 'hidden' });
+        assert.deepEqual(savedPackage.components, [{ productId: 1, quantity: 1 }]);
+        assert.equal(await newPackage.evaluate((button) => document.activeElement === button), true);
+
+        const editPackage = page.getByRole('button', { name: 'Edit', exact: true }).last();
+        await editPackage.scrollIntoViewIfNeeded();
+        const scroll = await page.evaluate(() => scrollY);
+        await editPackage.click();
+        const editDialog = page.getByRole('dialog', { name: 'Edit package' });
+        await editDialog.waitFor();
+        assert.equal(await editDialog.getByLabel('Name', { exact: true }).inputValue(), roundingPack.name);
+        assert.equal(await page.evaluate(() => scrollY), scroll);
+        await page.keyboard.press('Escape');
+        await editDialog.waitFor({ state: 'hidden' });
+        assert.equal(await editPackage.evaluate((button) => document.activeElement === button), true);
       }
-      console.log(`PASS: ${role} order creation at ${width}px`);
+      console.log(`PASS: ${role} order creation${role === 'ADMIN' ? ' and package dialogs' : ''} at ${width}px`);
       await page.close();
     }
   } finally { await browser.close(); }

@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require('playwright');
+const { chromium, expect } = require('playwright/test');
 const base = process.env.LAYOUT_URL || 'http://127.0.0.1:4200';
 async function main() {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -345,6 +345,24 @@ async function main() {
         .count(),
       0,
     );
+    const assigned = page.getByRole('table', { name: 'Assigned deliveries' });
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 840 });
+      await assigned.getByRole('link', { name: job().trackingNumber }).waitFor();
+      assert.equal(await assigned.getByText('Preparing', { exact: true }).count(), 1);
+      assert.equal(await assigned.getByText('Awaiting schedule', { exact: true }).count(), 1);
+      assert.equal(await assigned.locator('app-delivery-sla').count(), 0);
+      assert(await assigned.evaluate((table) => table.scrollWidth <= table.clientWidth));
+      if (process.env.LAYOUT_SCREENSHOT_DIR && width !== 320) {
+        fs.mkdirSync(process.env.LAYOUT_SCREENSHOT_DIR, { recursive: true });
+        await page.screenshot({ path: path.join(process.env.LAYOUT_SCREENSHOT_DIR, `my-deliveries-${width}.png`), animations: 'disabled' });
+      }
+    }
+    slaDueAt = new Date(Date.now() + 3600000).toISOString();
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(assigned.getByText(/^By /)).toBeVisible();
+    await expect(assigned.getByText('On track', { exact: true })).toBeVisible();
+    slaDueAt = null;
     for (const viewport of [
       { width: 1440, height: 900 },
       { width: 390, height: 844 },
@@ -376,7 +394,11 @@ async function main() {
       }
     }
     assert(await page.getByRole('button', { name: 'Start delivery', exact: true }).isDisabled());
-    await page.getByLabel('Estimated arrival (Philippine time)', { exact: true }).fill(futureEstimate());
+    const employeeEstimate = page.getByLabel('Estimated arrival (Philippine time)', { exact: true });
+    await employeeEstimate.fill(new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16));
+    assert(await employeeEstimate.evaluate((input) => input.validity.rangeUnderflow));
+    await expect(page.getByRole('button', { name: 'Start delivery', exact: true })).toBeDisabled();
+    await employeeEstimate.fill(futureEstimate());
     await page.getByRole('button', { name: 'Start delivery', exact: true }).click();
     await page.getByRole('button', { name: 'Share live location', exact: true }).waitFor();
     await page.getByText('On track', { exact: true }).waitFor();
@@ -478,12 +500,13 @@ async function main() {
     assert.equal(accountMutations.at(-1).path, 'delivery-employees/3');
     await page.getByRole('button', { name: 'Reset password', exact: true }).click();
     await page.getByLabel('New password', { exact: true }).fill('New-password-123!');
-    await page.getByLabel('Confirm password', { exact: true }).fill('Mismatch-password!');
-    assert.equal(
-      await page.getByRole('button', { name: 'Confirm password reset', exact: true }).isEnabled(),
-      false,
-    );
-    await page.getByLabel('Confirm password', { exact: true }).fill('New-password-123!');
+    const confirmation = page.locator('input[name="confirmation"]');
+    await confirmation.fill('Mismatch-password!');
+    const beforeReset = accountMutations.length;
+    await page.getByRole('button', { name: 'Confirm password reset', exact: true }).click();
+    await expect(confirmation).toHaveAttribute('aria-invalid', 'true');
+    assert.equal(accountMutations.length, beforeReset);
+    await confirmation.fill('New-password-123!');
     await page.getByRole('button', { name: 'Confirm password reset', exact: true }).click();
     await page
       .getByText('Password reset. Old sessions and live sharing stopped.', { exact: true })
@@ -506,6 +529,7 @@ async function main() {
       await map.waitFor();
       await page.locator('.delivery-map-marker.destination').waitFor();
       const search = page.getByLabel('Search destination', { exact: true });
+      assert.equal(await search.inputValue(), job().address);
       assert.equal(
         requests.filter((p) => p === 'delivery/location-search').length,
         viewport.width === 1440 ? 0 : 3 * (viewport.width === 390 ? 1 : 2),
@@ -620,7 +644,11 @@ async function main() {
           .isVisible(),
       );
       assert(await page.getByRole('button', { name: 'Mark dispatched', exact: true }).isVisible());
-      await page.getByLabel('Estimated arrival (Philippine time)', { exact: true }).fill(futureEstimate());
+      const adminEstimate = page.getByLabel('Estimated arrival (Philippine time)', { exact: true });
+      await adminEstimate.fill(new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16));
+      assert(await adminEstimate.evaluate((input) => input.validity.rangeUnderflow));
+      await expect(page.getByRole('button', { name: 'Save estimate', exact: true })).toBeDisabled();
+      await adminEstimate.fill(futureEstimate());
       await page.getByRole('button', { name: 'Save estimate', exact: true }).click();
       await page.getByText('Estimated delivery updated for the customer.', { exact: true }).waitFor();
       assert(Date.parse(estimatedDeliveryAt) > Date.now());
@@ -825,7 +853,7 @@ async function main() {
     await page
       .getByText('DELIVERED · Payment: UNPAID · Agent: Sales Agent', { exact: true })
       .waitFor();
-    assert.match(page.url(), /\/portal\/orders\/1$/);
+    assert.equal(new URL(page.url()).pathname, '/portal/orders/1');
     assert.equal(await page.getByRole('heading', {name: 'My orders', exact: true}).count(), 0);
     assert(
       (await proof.getAttribute('src')).startsWith('blob:'),

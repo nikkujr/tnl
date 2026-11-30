@@ -5,7 +5,8 @@ import { DeliveryApi, DeliveryJob } from './delivery-api.service';
 import { DeliveryPanelComponent } from './delivery-panel.component';
 import { DeliveryMapComponent, MapPoint } from './delivery-map.component';
 import { DatePipe } from '@angular/common';
-import { DeliverySlaComponent } from './delivery-sla.component';
+import { DeliverySlaComponent, deliverySlaLabels } from './delivery-sla.component';
+import { DELIVERY_STEPS } from '../../shared/delivery-steps';
 @Component({
   selector: 'app-delivery-page',
   imports: [RouterLink, DeliveryPanelComponent, DeliveryMapComponent, DatePipe, DeliverySlaComponent],
@@ -41,29 +42,47 @@ import { DeliverySlaComponent } from './delivery-sla.component';
         <p role="status">Loading deliveries…</p>
       }
       @if (!admin && visible().length) {
-        <div class="delivery-table-wrap" role="region" tabindex="0" aria-label="Assigned deliveries">
-          <table class="delivery-table">
-            <thead><tr>
-              <th scope="col">Order</th><th scope="col">Recipient and address</th>
-              <th scope="col">Status</th><th scope="col">Delivery timing</th>
+        <div class="delivery-table-wrap">
+          <table class="delivery-table" role="table" aria-label="Assigned deliveries">
+            <thead role="rowgroup"><tr role="row">
+              <th scope="col" role="columnheader">Order</th>
+              <th scope="col" role="columnheader">Recipient and address</th>
+              <th scope="col" role="columnheader">Status</th>
+              <th scope="col" role="columnheader">Delivery timing (PHT)</th>
             </tr></thead>
-            <tbody>
+            <tbody role="rowgroup">
               @for (job of visible(); track job.id) {
-                <tr>
-                  <th scope="row"><a [routerLink]="['/delivery', job.id]">{{ job.trackingNumber }}</a></th>
-                  <td><strong>{{ job.recipientName }}</strong><br />{{ job.address }}</td>
-                  <td>
-                    {{ job.attemptId ? 'Active · ' : '' }}{{ job.deliveryStatus ? job.deliveryStatus.replaceAll('_', ' ').toLowerCase() : 'Awaiting status' }}
-                    @if (job.issueCount) { <small class="error">{{ job.issueCount }} unresolved issue(s)</small> }
+                <tr role="row">
+                  <th scope="row" role="rowheader"><a [routerLink]="['/delivery', job.id]">{{ job.trackingNumber }}</a></th>
+                  <td role="cell"><strong>{{ job.recipientName }}</strong><small>{{ job.address }}</small></td>
+                  <td role="cell">
+                    <span class="delivery-status-badge"
+                      [class.preparing]="job.deliveryStatus === 'PREPARING'"
+                      [class.delivered]="job.deliveryStatus === 'DELIVERED'"
+                      [class.in-progress]="['DISPATCHED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(job.deliveryStatus)">
+                      {{ statusLabel(job.deliveryStatus) }}
+                    </span>
+                    @if (job.attemptId) { <small>Active delivery</small> }
+                    @if (job.issueCount) { <small class="delivery-row-issue">{{ job.issueCount }} unresolved {{ job.issueCount === 1 ? 'issue' : 'issues' }}</small> }
                     @if (job.tracking?.position; as position) {
-                      <small>{{ job.tracking!.state }} · {{ position.observedAt }}</small>
+                      <small>{{ job.tracking!.state === 'LIVE' ? 'Live' : 'Last location' }} · {{ position.observedAt | date: 'MMM d, h:mm a' : '+0800' }}</small>
                     }
                   </td>
-                  <td>
-                    @if (job.deliveryStatus !== 'DELIVERED') {
-                      <small>{{ job.estimatedDeliveryAt ? (job.estimatedDeliveryAt | date: 'MMM d, h:mm a' : '+0800') + ' (Philippine time)' : 'Awaiting schedule' }}</small>
+                  <td role="cell">
+                    @if (job.sla && job.sla.policy?.toAt) {
+                      <strong>{{ job.sla.policy?.projected ? 'Expected by' : 'By' }} {{ job.sla.policy?.toAt | date: 'MMM d, y' : '+0800' }}</strong>
+                    } @else if (job.sla && job.sla.dueAt) {
+                      <strong>By {{ job.sla.dueAt | date: 'MMM d, h:mm a' : '+0800' }}</strong>
+                    } @else if (job.deliveryStatus !== 'DELIVERED' && job.estimatedDeliveryAt) {
+                      <strong>ETA {{ job.estimatedDeliveryAt | date: 'MMM d, h:mm a' : '+0800' }}</strong>
+                    } @else {
+                      <small>{{ job.deliveryStatus === 'DELIVERED' ? 'No deadline recorded' : 'Awaiting schedule' }}</small>
                     }
-                    <app-delivery-sla [sla]="job.sla" [compact]="true" />
+                    @if (job.sla && job.sla.state !== 'NOT_SET') {
+                      <small [class.delivery-row-issue]="job.sla.state === 'OVERDUE' || job.sla.state === 'BREACHED'">
+                        {{ slaLabels[job.sla.state] }}
+                      </small>
+                    }
                   </td>
                 </tr>
               }
@@ -130,6 +149,10 @@ export class DeliveryPage implements OnInit, OnDestroy {
   readonly filter = signal('All');
   readonly loading = signal(false);
   readonly error = signal('');
+  readonly slaLabels = deliverySlaLabels;
+  statusLabel(status: string) {
+    return DELIVERY_STEPS.find((step) => step.value === status)?.label ?? 'Awaiting status';
+  }
   readonly tabs = this.admin
     ? ['All', 'Unassigned', 'Active', 'Overdue', 'Delivered late', 'Issues', 'Completed']
     : ['All', 'Active', 'Queued', 'Overdue', 'Delivered late', 'Issues', 'Completed'];

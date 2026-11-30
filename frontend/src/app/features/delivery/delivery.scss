@@ -307,22 +307,62 @@ textarea {
 .sla-stages p { margin: 6px 0; }
 .sla-stages small { display: block; }
 .delivery-table-wrap {
-  overflow-x: auto;
-  border: 1px solid var(--color-border, #d8d4e4);
+  border: 1px solid var(--line, #d8d4e4);
   border-radius: .75rem;
   background: var(--color-surface, #fff);
 }
 .delivery-table {
   width: 100%;
-  min-width: 40rem;
   border-collapse: collapse;
   text-align: left;
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .delivery-table th, .delivery-table td {
-  padding: .75rem;
-  border-bottom: 1px solid var(--color-border, #d8d4e4);
+  padding: .875rem;
+  border-bottom: 1px solid var(--line, #d8d4e4);
   vertical-align: top;
 }
-.delivery-table th:first-child { white-space: nowrap; }
-.delivery-table td small { display: block; margin-bottom: .25rem; }
+.delivery-table thead {
+  color: var(--muted, #576678);
+  font-size: 12px;
+}
+.delivery-table a { color: var(--green, #465fff); }
+.delivery-table td small { display: block; margin-top: .25rem; color: var(--muted, #576678); }
+.delivery-table td .delivery-row-issue { color: var(--status-danger-text, #a44355); }
 .delivery-table tbody tr:last-child > * { border-bottom: 0; }
+.delivery-status-badge {
+  display: inline-block;
+  padding: .25rem .625rem;
+  border-radius: 1rem;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink, #172334);
+  background: var(--color-surface-alt, #f3f5fa);
+}
+.delivery-status-badge.in-progress {
+  color: var(--status-info-text, #315f7a);
+  background: var(--status-info-bg, #e0edf5);
+}
+.delivery-status-badge.preparing {
+  color: var(--status-warning-text, #895935);
+  background: var(--status-warning-bg, #f9e8d8);
+}
+.delivery-status-badge.delivered {
+  color: var(--status-success-text, #2b654e);
+  background: var(--status-success-bg, #e2f1ea);
+}
+@media (max-width: 640px) {
+  .delivery-table, .delivery-table tbody { display: block; }
+  .delivery-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .delivery-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .5rem .75rem;
+    padding: .875rem;
+    border-bottom: 1px solid var(--line, #d8d4e4);
+  }
+  .delivery-table tbody tr:last-child { border-bottom: 0; }
+  .delivery-table tbody tr > * { padding: 0; border: 0; }
+  .delivery-table tbody tr > :first-child, .delivery-table tbody tr > :nth-child(2) { grid-column: 1 / -1; }
+}

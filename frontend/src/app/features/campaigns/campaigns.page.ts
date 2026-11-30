@@ -16,6 +16,7 @@ import { BusinessApi } from '../../core/business-api.service';
 import { Campaign, Customer } from '../../core/api.service';
 import { RichTextEditorComponent } from '../../shared/rich-text-editor.component';
 import { AppIconComponent } from '../../shared/app-icon.component';
+import { nextPhilippineMinute, philippineDateTime } from '../../shared/philippine-time';
 @Component({
   selector: 'app-campaigns-page',
   imports: [DatePipe, JsonPipe, AppFormsModule, RichTextEditorComponent, AppIconComponent],
@@ -69,10 +70,24 @@ export class CampaignsPage {
   dateOnly(value: string) {
     return value ? value.slice(0, 10) + 'T00:00:00Z' : null;
   }
+  get startDateMin() {
+    return philippineDateTime(Date.now()).slice(0, 10);
+  }
+  get endDateMin() {
+    const start = this.form.startDate;
+    if (!start || start < this.startDateMin) return this.startDateMin;
+    return new Date(Date.parse(start) + 86400000).toISOString().slice(0, 10);
+  }
+  get sendTimeMin() {
+    const nextMinute = nextPhilippineMinute(Date.now());
+    return this.form.startDate > nextMinute.slice(0, 10)
+      ? this.form.startDate + 'T00:00'
+      : nextMinute;
+  }
   openForm(c?: Campaign) {
     this.editingId = c?.id ?? null;
     const date = c?.scheduledAt
-      ? new Date(new Date(c.scheduledAt).getTime() + 8 * 3600000).toISOString().slice(0, 16)
+      ? philippineDateTime(Date.parse(c.scheduledAt))
       : '';
     this.form = {
       name: c?.name ?? '',

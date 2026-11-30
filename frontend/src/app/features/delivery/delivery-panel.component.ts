@@ -14,6 +14,7 @@ import { DatePipe, TitleCasePipe } from '@angular/common';
 import { AppFormsModule } from '../../shared/app-forms.module';
 import { Subscription, firstValueFrom, timeout } from 'rxjs';
 import { SessionService } from '../../core/session.service';
+import { nextPhilippineMinute, philippineDateTime } from '../../shared/philippine-time';
 import {
   DeliveryApi,
   DeliveryDetail,
@@ -56,6 +57,7 @@ export class DeliveryPanelComponent implements OnChanges, OnDestroy {
   private readonly deliveryMap = viewChild(DeliveryMapComponent);
   readonly draftDestination = signal<Coordinate | null>(null);
   readonly clock = signal(Date.now());
+  readonly estimateMin = computed(() => nextPhilippineMinute(this.clock() + this.offset));
   readonly estimateOverdue = computed(() => {
     const estimate = this.track()?.estimatedDeliveryAt;
     return !!estimate && Date.parse(estimate) < this.clock() + this.offset;
@@ -193,13 +195,14 @@ export class DeliveryPanelComponent implements OnChanges, OnDestroy {
         .subscribe({
           next: (r) => {
             if (gen !== this.generation) return;
+            if (this.isAdmin() && !this.detail()) this.placeQuery = r.data.address ?? '';
             this.detail.set(r.data);
             this.setTracking(r.data.tracking);
             this.employeeId = r.data.employeeId ?? null;
             this.region = r.data.sla?.policy?.region ?? '';
             this.remoteDays = r.data.sla?.policy?.remoteDays ?? 0;
             this.estimate = r.data.estimatedDeliveryAt
-              ? new Date(new Date(r.data.estimatedDeliveryAt).getTime() + 8 * 3600000).toISOString().slice(0, 16)
+              ? philippineDateTime(Date.parse(r.data.estimatedDeliveryAt))
               : '';
             if (!this.draftDestination()) this.resetPin();
             if (

@@ -5,47 +5,10 @@ import { authenticate, authorize } from "../../shared/auth.js";
 import { HttpError, validate } from "../../shared/http.js";
 import { transaction, jsonValue } from "../../shared/transaction.js";
 import { campaignRecipients, queueCampaign } from "../automations/campaigns.js";
+import { campaignBody } from "./validation.js";
 const router = Router();
 router.use(authenticate, authorize("ADMIN"));
-const body = z
-  .object({
-    name: z.string().trim().min(2).max(180),
-    targetAudience: z.string().max(500).default("All eligible customers"),
-    content: z.string().min(2).max(100000),
-    startDate: z.string().date(),
-    endDate: z.string().date(),
-    status: z.enum(["DRAFT", "SCHEDULED"]).default("DRAFT"),
-    audienceType: z.enum(["ALL", "SELECTED"]).default("ALL"),
-    customerIds: z.array(z.number().int().positive()).max(10000).default([]),
-    scheduledAt: z.string().datetime({ offset: true }).nullable().default(null),
-  })
-  .refine(
-    (v) => v.endDate > v.startDate,
-    "End date must be later than start date",
-  )
-  .refine(
-    (v) => v.audienceType !== "SELECTED" || v.customerIds.length > 0,
-    "Select at least one customer",
-  )
-  .refine(
-    (v) => v.status !== "SCHEDULED" || Boolean(v.scheduledAt),
-    "Scheduled campaigns require a send time",
-  )
-  .refine(
-    (v) =>
-      !v.scheduledAt ||
-      (() => {
-        const day = new Intl.DateTimeFormat("en-CA", {
-          timeZone: "Asia/Manila",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-        }).format(new Date(v.scheduledAt));
-        return day >= v.startDate && day <= v.endDate;
-      })(),
-    "Send time must fall within the campaign date window",
-  );
-const valid = validate(z.object({ body, params: z.any(), query: z.any() }));
+const valid = validate(z.object({ body: campaignBody, params: z.any(), query: z.any() }));
 router.get("/", async (req, res, next) => {
   try {
     const [rows] = await db.query<any[]>(

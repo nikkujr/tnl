@@ -1,4 +1,4 @@
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, Injector, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 import { CurrencyPipe } from '@angular/common';
 import { AppFormsModule } from '../../shared/app-forms.module';
 import { forkJoin } from 'rxjs';
@@ -17,10 +17,14 @@ export class PackagesPage {
   readonly packages = signal<SalesPackage[]>([]);
   readonly products = signal<CatalogOffer[]>([]);
   readonly error = signal('');
+  readonly saveError = signal('');
   readonly notice = signal('');
   readonly busy = signal(false);
   readonly catalogLoading = signal(true);
   readonly componentDialog = viewChild.required<ElementRef<HTMLDialogElement>>('componentDialog');
+  private readonly packageDialog = viewChild.required<ElementRef<HTMLDialogElement>>('packageDialog');
+  private readonly injector = inject(Injector);
+  readonly packageOpen = signal(false);
   readonly productSearch = signal('');
   readonly productPage = signal(1);
   readonly productPageSize = 20;
@@ -80,6 +84,7 @@ export class PackagesPage {
     });
   }
   edit(p?: SalesPackage) {
+    this.saveError.set('');
     this.editing = p?.id ?? null;
     this.form = p
       ? {
@@ -100,6 +105,8 @@ export class PackagesPage {
           active: true,
           components: [],
         };
+    this.packageOpen.set(true);
+    afterNextRender(() => this.packageDialog().nativeElement.showModal(), { injector: this.injector });
   }
   productName(id: number) {
     return (
@@ -155,7 +162,8 @@ export class PackagesPage {
     this.componentDialog().nativeElement.close();
   }
   save() {
-    this.error.set('');
+    if (this.busy()) return;
+    this.saveError.set('');
     this.busy.set(true);
     (this.editing
       ? this.api.put(`packages/${this.editing}`, this.form)
@@ -164,12 +172,12 @@ export class PackagesPage {
       next: () => {
         this.busy.set(false);
         this.notice.set('Package saved. Existing order terms are unchanged.');
-        this.edit();
+        this.packageDialog().nativeElement.close();
         this.load();
       },
       error: (e) => {
         this.busy.set(false);
-        this.error.set(e.error?.error?.message ?? 'Cannot save package');
+        this.saveError.set(e.error?.error?.message ?? 'Cannot save package');
       },
     });
   }

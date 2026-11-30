@@ -734,12 +734,16 @@ test(
               startDate: today,
               endDate: tomorrow,
               status: "SCHEDULED",
-              scheduledAt: new Date(Date.now() - 60000).toISOString(),
+              scheduledAt: new Date(Date.now() + 60000).toISOString(),
               audienceType: "SELECTED",
               customerIds: [1],
             },
             a,
             201,
+          );
+          await db.execute(
+            "UPDATE campaigns SET scheduled_at=UTC_TIMESTAMP() WHERE id=?",
+            [scheduled.id],
           );
           await scan();
           await scan();

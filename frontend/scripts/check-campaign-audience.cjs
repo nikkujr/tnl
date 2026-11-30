@@ -148,8 +148,25 @@ async function main() {
       await page.screenshot({ path: process.env.AUDIENCE_SCREENSHOT });
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill('Audience regression check');
-    await page.getByLabel('Start date', { exact: true }).fill('2026-10-02');
-    await page.getByLabel('End date', { exact: true }).fill('2026-10-10');
+    const manilaDay = (days = 0) => new Date(Date.now() + 8 * 3600000 + days * 86400000).toISOString().slice(0, 10);
+    const start = page.locator('input[name="start"]');
+    const end = page.locator('input[name="end"]');
+    const send = page.locator('input[name="sendAt"]');
+    await expect(start).toHaveAttribute('min', manilaDay());
+    await start.fill(manilaDay(-1));
+    await end.fill(manilaDay(2));
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(start).toHaveAttribute('aria-invalid', 'true');
+    assert.equal(saved, undefined);
+    await start.fill(manilaDay(1));
+    await expect(end).toHaveAttribute('min', manilaDay(2));
+    await page.locator('select[name="status"]').selectOption('SCHEDULED');
+    await expect(send).toHaveAttribute('min', manilaDay(1) + 'T00:00');
+    await send.fill(manilaDay(-1) + 'T23:59');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(send).toHaveAttribute('aria-invalid', 'true');
+    assert.equal(saved, undefined);
+    await send.fill(manilaDay(1) + 'T12:00');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('Campaign saved.')).toBeVisible();
     assert.deepEqual(
@@ -158,9 +175,10 @@ async function main() {
       'Saved IDs must retain confirmed selection only',
     );
     assert.equal(saved.audienceType, 'SELECTED');
+    assert.equal(saved.scheduledAt, manilaDay(1) + 'T12:00:00+08:00');
     assert.deepEqual(errors, [], 'No browser errors');
     console.log(
-      'PASS: customer audience search, pagination, apply, cancel, Escape, bulk selection, retry, responsive layout and save.',
+      'PASS: customer audience selection, responsive layout and save with Philippine date constraints.',
     );
   } finally {
     await browser.close();

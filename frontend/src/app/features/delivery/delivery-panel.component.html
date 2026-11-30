@@ -128,7 +128,7 @@
           </button>
         </div>
         <div class="assignment-row">
-          <label>Estimated arrival (Philippine time)<input type="datetime-local" [(ngModel)]="estimate" /></label>
+          <label>Estimated arrival (Philippine time)<input type="datetime-local" [min]="estimateMin()" [(ngModel)]="estimate" /></label>
           <button type="button" [disabled]="busy() || !estimateValid()" (click)="saveEstimate()">Save estimate</button>
         </div>
         <div class="status-actions">
@@ -170,7 +170,7 @@
         </p>
         @if (!d.attemptId) {
           @if (d.deliveryStatus === 'PREPARING' && !d.sla.policy) {
-            <label>Estimated arrival (Philippine time)<input type="datetime-local" [(ngModel)]="estimate" /></label>
+            <label>Estimated arrival (Philippine time)<input type="datetime-local" [min]="estimateMin()" [(ngModel)]="estimate" /></label>
             <p class="muted">Confirm the arrival estimate before starting delivery.</p>
           }
           <button

@@ -2,6 +2,8 @@ import { Component, input } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { DeliverySla } from './delivery-api.service';
 
+export const deliverySlaLabels = { NOT_SET: 'Not measured', ON_TRACK: 'On track', OVERDUE: 'Delayed', MET: 'Delivered on time', BREACHED: 'Delivered late' };
+
 @Component({
   selector: 'app-delivery-sla',
   imports: [DatePipe],
@@ -46,7 +48,7 @@ export class DeliverySlaComponent {
   readonly sla = input<DeliverySla | null>(null);
   readonly customer = input(false);
   readonly compact = input(false);
-  readonly labels = { NOT_SET: 'Not measured', ON_TRACK: 'On track', OVERDUE: 'Delayed', MET: 'Delivered on time', BREACHED: 'Delivered late' };
+  readonly labels = deliverySlaLabels;
   readonly regions = { BICOL: 'Bicol', LUZON: 'Other Luzon', VISAYAS: 'Visayas', MINDANAO: 'Mindanao' };
   duration(minutes: number) {
     if (minutes < 60) return `${minutes} min`;

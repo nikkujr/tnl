@@ -100,7 +100,8 @@
   margin-top: 16px;
   border-top: 1px solid var(--line, #d8d4e4);
 }
-.component-dialog {
+.component-dialog,
+.package-dialog {
   width: min(820px, calc(100% - 32px));
   max-height: calc(100dvh - 32px);
   padding: 0;
@@ -111,10 +112,16 @@
   background: var(--color-surface, #fff);
   box-shadow: 0 30px 90px rgba(16, 24, 40, 0.3);
 }
-.component-dialog::backdrop {
+.component-dialog::backdrop,
+.package-dialog::backdrop {
   background: rgba(16, 24, 40, 0.62);
   backdrop-filter: blur(4px);
 }
+.package-form {
+  margin: 0;
+  border: 0;
+}
+.package-dialog { overscroll-behavior: contain; }
 .component-picker {
   display: flex;
   flex-direction: column;

@@ -209,6 +209,8 @@ Conversion creates or links a customer and preserves the converted lead.
 
 Admin only. GET /campaigns lists the catalog. POST creates and PUT /campaigns/:id edits unqueued campaigns; DELETE refuses campaigns with execution history.
 
+Campaigns start today or later in Philippine time, and the end date must follow the start date. A scheduled send time must be in the future and fall within the campaign dates.
+
 ```json
 {
   "name": "October offer",

@@ -145,19 +145,27 @@
             >Start date<input data-validation-field="startDate"
               type="date"
               name="start"
+              [min]="startDateMin"
               [(ngModel)]="form.startDate"
               required /></label
           ><label
-            >End date<input data-validation-field="endDate" type="date" name="end" [(ngModel)]="form.endDate" required /></label
+            >End date<input data-validation-field="endDate" data-validation-constraint
+              type="date"
+              name="end"
+              [min]="endDateMin"
+              [(ngModel)]="form.endDate"
+              required /></label
           ><label
             >Status<select data-validation-field="status" name="status" [(ngModel)]="form.status">
               <option value="DRAFT">Draft</option>
               <option value="SCHEDULED">Scheduled</option>
             </select></label
           ><label
-            >Send at (Manila)<input data-validation-field="scheduledAt"
+            >Send at (Manila)<input data-validation-field="scheduledAt" data-validation-constraint
               type="datetime-local"
               name="sendAt"
+              [min]="sendTimeMin"
+              [max]="form.endDate ? form.endDate + 'T23:59' : ''"
               [(ngModel)]="form.scheduledAt"
               [required]="form.status === 'SCHEDULED'"
           /></label>
