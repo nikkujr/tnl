@@ -8,7 +8,7 @@ import { config } from "../config.js";
 import { cents, packageCommission, pesos } from "../shared/money.js";
 import { requirements, saveSale, totalCents, type Sale } from "../features/orders/sales.js";
 import { db } from "./connection.js";
-import { buildDemoData, businessDate, demoPassword, type DemoData } from "./demo-data.js";
+import { buildDemoData, buildDemoSupplement, businessDate, demoPassword, demoSupplementTracking, type DemoData } from "./demo-data.js";
 import { migrate } from "./migrate.js";
 
 // Child tables first: keep FK checks enabled and DELETE transactional (TRUNCATE commits).
@@ -35,45 +35,68 @@ async function assertEmpty(c: Pick<PoolConnection, "query">) {
     if (!existing.has(table)) continue;
     const filter = table === "users" ? " WHERE email<>'historical-import@tnl.local'" : table === "categories" ? " WHERE name<>'Uncategorized'" : "";
     const [rows] = await c.query<any[]>(`SELECT 1 FROM ${table}${filter} LIMIT 1`);
-    if (rows.length) throw new Error(`Database already contains ${table}. Use the explicit db:reset command to replace it.`);
+    if (rows.length) throw new Error(`Database already contains ${table}. Use db:seed:append to add a demo supplement or db:reset to replace application records.`);
   }
 }
 
 export function seedOptions(args: string[], environment: string, database: string) {
   if (environment === "production") throw new Error("Demo seed/reset is disabled in production.");
   const reset = args.includes("--reset");
+  const append = args.includes("--append");
   const confirmation = args.find(arg => arg.startsWith("--confirm="));
-  if (args.some(arg => arg !== "--reset" && arg !== "--check" && !arg.startsWith("--confirm=")))
-    throw new Error("Usage: db:seed [--check] or db:reset -- --confirm=<DB_NAME>");
+  if (args.some(arg => !["--reset", "--append", "--check"].includes(arg) && !arg.startsWith("--confirm=")))
+    throw new Error("Usage: db:seed [--check], db:seed:append [--check], or db:reset -- --confirm=<DB_NAME>");
+  if (append && reset) throw new Error("Append and reset cannot run together.");
   if (reset && confirmation !== `--confirm=${database}`)
     throw new Error(`Reset replaces ALL application records in ${database}. Run npm run db:reset -- --confirm=${database}`);
   if (!reset && confirmation) throw new Error("--confirm is only valid with db:reset.");
-  return { reset, check: args.includes("--check") };
+  return { mode: reset ? "reset" as const : append ? "append" as const : "fresh" as const, check: args.includes("--check") };
 }
 
-export async function seedDefenseData(data: DemoData, reset = false) {
-  const passwordHash = await bcrypt.hash(demoPassword, 12);
+export async function seedDefenseData(data: DemoData, mode: "fresh" | "reset" | "append" = "fresh") {
+  const append = mode === "append";
+  if (append) data = buildDemoSupplement(data);
+  const passwordHash = append ? null : await bcrypt.hash(demoPassword, 12);
   const c = await db.getConnection();
   try {
     await c.beginTransaction();
-    if (reset) {
-      for (const table of resetTables) await c.query(`DELETE FROM ${table}`);
-    } else await assertEmpty(c);
-    await c.query("UPDATE automation_settings SET enabled=FALSE");
-    await c.query("INSERT IGNORE INTO categories(name,description) VALUES('Uncategorized','Products created automatically from historical data imports')");
-    await c.query("INSERT IGNORE INTO users(email,password_hash,full_name,role,commission_rate,active) VALUES('historical-import@tnl.local','!','Store (Historical Import)','ADMIN',0,FALSE)");
+    let appendActor: number | undefined;
+    if (append) {
+      const [existing] = await c.execute<any[]>(
+        "SELECT COUNT(*) total,SUM(c.email=?) owned FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.tracking_number LIKE ?",
+        [data.customers[0]!.email, demoSupplementTracking + "%"]);
+      if (Number(existing[0].total) > 0) {
+        if (Number(existing[0].total) !== data.orders.length || Number(existing[0].owned) !== data.orders.length)
+          throw new Error("The reserved demo order identifiers are already in use. No records were changed.");
+        await c.commit();
+        return { products: 0, packages: 0, customers: 0, orders: 0, alreadyPresent: true };
+      }
+      const [actors] = await c.query<any[]>("SELECT id FROM users WHERE email='historical-import@tnl.local' AND active=FALSE");
+      if (!actors.length) throw new Error("Append requires the inactive historical import account from the database migrations.");
+      appendActor = actors[0].id;
+    } else {
+      if (mode === "reset") {
+        for (const table of resetTables) await c.query(`DELETE FROM ${table}`);
+      } else await assertEmpty(c);
+      await c.query("UPDATE automation_settings SET enabled=FALSE");
+      await c.query("INSERT IGNORE INTO categories(name,description) VALUES('Uncategorized','Products created automatically from historical data imports')");
+      await c.query("INSERT IGNORE INTO users(email,password_hash,full_name,role,commission_rate,active) VALUES('historical-import@tnl.local','!','Store (Historical Import)','ADMIN',0,FALSE)");
+    }
     const userIds = new Map<number, number>(), customerIds = new Map<number, number>();
     const productIds = new Map<number, number>(), packageIds = new Map<number, number>();
     const orderIds = new Map<number, number>(), categoryIds = new Map<string, number>();
     for (const u of data.users) userIds.set(u.id, await insert(c,
       "INSERT INTO users(email,phone,password_hash,full_name,role,commission_rate,created_at,updated_at) VALUES(?,?,?,?,?,0,?,?)",
       [u.email, `0918${String(5550100 + u.id)}`, passwordHash, u.name, u.role, u.createdAt, u.createdAt]));
-    const adminId = userIds.get(1)!;
+    const adminId = appendActor ?? userIds.get(1)!;
     const catalogCreatedAt = new Date(data.start.getTime() - 30 * 86400000);
     for (const p of data.products) {
-      if (!categoryIds.has(p.category)) categoryIds.set(p.category, await insert(c,
-        "INSERT INTO categories(name,description,created_at) VALUES(?,?,?)",
-        [p.category, `Demo catalog: ${p.category.toLowerCase()}.`, catalogCreatedAt]));
+      if (!categoryIds.has(p.category)) {
+        const [existing] = append ? await c.execute<any[]>("SELECT id FROM categories WHERE name=?", [p.category]) : [[]];
+        categoryIds.set(p.category, existing[0]?.id ?? await insert(c,
+          "INSERT INTO categories(name,description,created_at) VALUES(?,?,?)",
+          [p.category, `Demo catalog: ${p.category.toLowerCase()}.`, catalogCreatedAt]));
+      }
       const inventory = data.inventory.find(i => i.productId === p.id)!;
       const productId = await insert(c,
         "INSERT INTO products(category_id,name,sku,price,description,stock_on_hand,stock_reserved,low_stock_threshold,reorder_level,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -97,7 +120,7 @@ export async function seedDefenseData(data: DemoData, reset = false) {
         "INSERT INTO customers(full_name,email,phone,address,assigned_agent_id,marketing_opt_in,marketing_opted_at,unsubscribe_token,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
         [customer.name, customer.email, customer.phone, customer.address, customer.agentId ? userIds.get(customer.agentId) : null, customer.optedIn, customer.optedIn ? customer.createdAt : null, randomBytes(32).toString("hex"), customer.createdAt, customer.createdAt]);
       customerIds.set(customer.id, id);
-      await insert(c, "INSERT INTO customer_accounts(customer_id,password_hash,verified_at) VALUES(?,?,?)", [id, passwordHash, customer.createdAt]);
+      if (passwordHash) await insert(c, "INSERT INTO customer_accounts(customer_id,password_hash,verified_at) VALUES(?,?,?)", [id, passwordHash, customer.createdAt]);
     }
     const orderEvent = async (id: number, actor: number, type: string, message: string, at: Date) => {
       await insert(c, "INSERT INTO order_events(order_id,actor_id,type,message,created_at) VALUES(?,?,?,?,?)", [id, actor, type, message, at]);
@@ -151,6 +174,10 @@ export async function seedDefenseData(data: DemoData, reset = false) {
         const breakdown = s.packages.map(p => ({ packageId: p.packageId, name: p.name, quantity: p.quantity, commissionType: p.commissionType, commissionValue: p.commissionValue, amount: pesos(packageCommission(p)) }));
         await insert(c, "INSERT INTO commissions(order_id,agent_id,rate,amount,breakdown,source,created_at) VALUES(?,?,NULL,?,?,'PACKAGE',?)", [id, userIds.get(o.agentId), pesos(breakdown.reduce((sum, p) => sum + cents(p.amount), 0)), JSON.stringify(breakdown), o.saleCompletedAt]);
       }
+    }
+    if (append) {
+      await c.commit();
+      return { products: productIds.size, packages: packageIds.size, customers: customerIds.size, orders: orderIds.size };
     }
     const reviewComments = [
       "My agent rarely replied to follow-ups and I had to contact the office for help.",
@@ -252,13 +279,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const options = seedOptions(process.argv.slice(2), config.NODE_ENV, config.DB_NAME);
     const data = buildDemoData();
     if (options.check) {
-      console.log(`Defense dataset preview (no database writes): ${data.products.length} products, ${data.packages.length} packages, 8 agents, 2 delivery staff, ${data.customers.length} customers, ${data.orders.length} orders.`);
-      console.log(`Report months: ${data.periods.join(", ")}`);
+      const preview = options.mode === "append" ? buildDemoSupplement(data) : data;
+      const staff = options.mode === "append" ? "" : "8 agents, 2 delivery staff, ";
+      const customers = preview.customers.length === 1 ? "1 customer" : `${preview.customers.length} customers`;
+      console.log(`Demo seed preview (no database writes): ${preview.products.length} products, ${preview.packages.length} packages, ${staff}${customers}, ${preview.orders.length} orders.`);
+      console.log(`Report months: ${preview.periods.join(", ")}`);
+    } else if (options.mode === "append") {
+      const result = await seedDefenseData(data, "append");
+      console.log(result.alreadyPresent ? "Demo supplement is already present." : result);
     } else {
-      if (!options.reset) await assertEmpty(db);
+      if (options.mode === "fresh") await assertEmpty(db);
       await migrate();
       console.log(`Loading defense data into ${config.DB_HOST}:${config.DB_PORT}/${config.DB_NAME}...`);
-      console.log(await seedDefenseData(data, options.reset));
+      console.log(await seedDefenseData(data, options.mode));
       console.log("Staff: admin@tnl.local; agent@tnl.local; agent2@tnl.local through agent8@tnl.local; delivery1@tnl.local and delivery2@tnl.local.");
       console.log(`Customer portal: mara.santos@example.test. Password for all demo accounts: ${demoPassword}`);
       console.log("Automations are disabled. No email was sent or queued; historical execution results are labeled demo.");

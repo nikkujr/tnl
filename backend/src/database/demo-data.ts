@@ -3,6 +3,7 @@ import { requirements, totalCents, type Sale } from "../features/orders/sales.js
 const DAY = 86400000;
 const MANILA_OFFSET = 8 * 3600000;
 export const demoPassword = "TnlDemo123!";
+export const demoSupplementTracking = "TNL-DEMO-EXTRA-";
 export const businessDate = (date: Date) => new Date(date.getTime() + MANILA_OFFSET).toISOString().slice(0, 10);
 
 // Illustrative PHP prices and fictional contacts, not a supplier price list or real customer records.
@@ -203,15 +204,7 @@ export function buildDemoData(now = new Date()) {
     }
   }
 
-  const inventory = products.map(p => {
-    let sold = 0, reserved = 0;
-    for (const o of orders) {
-      const quantity = requirements(o.sale).find(r => r.productId === p.id)?.quantity ?? 0;
-      if (o.deliveryStatus === "DELIVERED") sold += quantity;
-      else if (o.orderStatus === "APPROVED") reserved += quantity;
-    }
-    return { productId: p.id, sold, reserved, opening: sold + reserved + p.available, onHand: reserved + p.available };
-  });
+  const inventory = demoInventory(products, orders);
   const periods = Array.from({ length: 13 }, (_, i) => businessDate(monthStart(i - 12)).slice(0, 7));
   const targets = periods.flatMap(period => users.filter(u => u.role === "AGENT" && businessDate(u.createdAt).slice(0, 7) <= period).map(agent => {
     const sales = orders.filter(o => o.agentId === agent.id && o.saleCompletedAt && businessDate(o.saleCompletedAt).startsWith(period)).reduce((sum, o) => sum + totalCents(o.sale), 0) / 100;
@@ -222,3 +215,60 @@ export function buildDemoData(now = new Date()) {
 }
 
 export type DemoData = ReturnType<typeof buildDemoData>;
+
+function demoInventory(products: { id: number; available: number }[], orders: DemoOrder[]) {
+  return products.map(p => {
+    let sold = 0, reserved = 0;
+    for (const o of orders) {
+      const quantity = requirements(o.sale).find(r => r.productId === p.id)?.quantity ?? 0;
+      if (o.deliveryStatus === "DELIVERED") sold += quantity;
+      else if (o.orderStatus === "APPROVED") reserved += quantity;
+    }
+    return { productId: p.id, sold, reserved, opening: sold + reserved + p.available, onHand: reserved + p.available };
+  });
+}
+
+export function buildDemoSupplement(data: DemoData): DemoData {
+  const periods = data.periods.slice(0, -1);
+  const customer = {
+    ...data.customers[0]!,
+    name: "TNL Demo Sample Buyer",
+    email: "tnl-panel-history@example.test",
+    phone: "09175550998",
+    agentId: null,
+    optedIn: false,
+  };
+  const packages = data.packages.slice(6).map(bundle => ({
+    ...bundle,
+    name: `${bundle.name} (Demo)`,
+    components: bundle.components.map(part => ({ ...part, sku: `DEMO-${part.sku}` })),
+  }));
+  const productIds = new Set(packages.flatMap(bundle => bundle.components.map(part => part.productId)));
+  const products = data.products.filter(p => productIds.has(p.id)).map(p => ({
+    ...p, sku: `DEMO-${p.sku}`, available: Math.max(p.available, p.reorder),
+  }));
+  const orders: DemoOrder[] = periods.flatMap((month, monthIndex) => packages.map((bundle, bundleIndex) => {
+    const id = monthIndex * packages.length + bundleIndex + 1;
+    const createdAt = new Date(`${month}-10T09:00:00+08:00`);
+    const approvedAt = new Date(createdAt.getTime() + 4 * 3600000);
+    const completedAt = new Date(createdAt.getTime() + (bundleIndex + 2) * DAY);
+    return {
+      id,
+      customerId: customer.id,
+      agentId: null,
+      employeeId: null,
+      trackingNumber: demoSupplementTracking + String(id).padStart(4, "0"),
+      sale: { items: [], packages: [{ ...bundle, quantity: 1 }] },
+      orderStatus: "COMPLETED",
+      deliveryStatus: "DELIVERED",
+      paymentStatus: "PAID",
+      paymentMethod: "Cash",
+      createdAt,
+      approvedAt,
+      deliveryChangedAt: completedAt,
+      saleCompletedAt: completedAt,
+      updatedAt: completedAt,
+    };
+  }));
+  return { ...data, users: [], customers: [customer], products, packages, orders, inventory: demoInventory(products, orders), periods, targets: [] };
+}

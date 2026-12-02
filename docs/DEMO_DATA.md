@@ -20,15 +20,33 @@ npm run db:seed -- --check
 
 # First load: runs migrations and refuses existing application records.
 npm run db:seed
-
-# Replace ALL application records; use the exact configured DB_NAME.
-npm run db:reset -- --confirm=tnl_track
 ```
+
+### Add to an existing demo database
+
+Use a migrated demo database. The append command adds three packages labeled
+**(Demo)** with nine dedicated component products, one synthetic customer, and
+36 delivered and paid orders. Each package has one sale per month for the
+previous 12 complete Manila months. The new orders have `TNL-DEMO-EXTRA-`
+tracking numbers. The command preserves existing records, inventory balances,
+accounts, and automation settings. Repeating a completed append adds zero orders.
+
+```sh
+npm run db:seed:append -- --check
+npm run db:seed:append
+```
+
+### Replace the full demo dataset
 
 Stop both the API and automation worker before resetting, then restart them.
 The confirmation must match `DB_NAME`; a missing/wrong confirmation or
 `NODE_ENV=production` is rejected before migrations or data writes. Choose a
 dedicated database rather than pointing a development environment at live data.
+
+```sh
+# Replace ALL application records. Use the exact configured DB_NAME.
+npm run db:reset -- --confirm=tnl_track
+```
 
 Reset runs migrations, then deletes child records before parents and inserts the
 dataset in one transaction with foreign keys enabled. If an insert fails, the

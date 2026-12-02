@@ -90,13 +90,13 @@ test("seed/reset persists report-ready data, rolls back failures and remains usa
     await db.query("UPDATE automation_settings SET enabled=TRUE WHERE workflow='LOW_STOCK'");
     const [oldOrder] = await db.query("SELECT id FROM orders ORDER BY id LIMIT 1");
     await db.query("CREATE TRIGGER demo_fail_insert BEFORE INSERT ON products FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Injected seed failure'");
-    await assert.rejects(seed.seedDefenseData(data, true), /Injected seed failure/);
+    await assert.rejects(seed.seedDefenseData(data, "reset"), /Injected seed failure/);
     await db.query("DROP TRIGGER demo_fail_insert");
     assert.equal(await count("orders"), data.orders.length);
     const [restored] = await db.query("SELECT id FROM orders ORDER BY id LIMIT 1");
     assert.equal(restored[0].id, oldOrder[0].id);
     assert.equal(Number((await db.query("SELECT enabled FROM automation_settings WHERE workflow='LOW_STOCK'"))[0][0].enabled), 1);
-    await seed.seedDefenseData(data, true);
+    await seed.seedDefenseData(data, "reset");
     await verify();
     // Keep the CLI reset on the same fixture clock if the test crosses Manila midnight.
     const clock = `Date = new Proxy(Date, { construct: (target, args) => new target(...(args.length ? args : [${data.now.getTime()}])) })`;

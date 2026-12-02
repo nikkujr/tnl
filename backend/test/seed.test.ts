@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { buildDemoData, businessDate, demoPassword } from "../src/database/demo-data.js";
+import { buildDemoData, buildDemoSupplement, businessDate, demoPassword, demoSupplementTracking } from "../src/database/demo-data.js";
 import { requirements, totalCents } from "../src/features/orders/sales.js";
 import { packageCommission } from "../src/shared/money.js";
 
@@ -69,10 +69,31 @@ test("defense data respects business states, stock, ownership and Manila date bo
   }
 });
 
+test("demo supplement adds each new package to 12 complete Manila months", () => {
+  const baseline = buildDemoData(new Date("2026-12-01T00:00:00+08:00"));
+  const data = buildDemoSupplement(baseline);
+  assert.equal(data.packages.length, 3);
+  assert.equal(data.products.length, 9);
+  assert.equal(data.orders.length, 36);
+  assert.equal(data.customers.length, 1);
+  assert.equal(data.customers[0]!.optedIn, false);
+  assert.equal(data.users.length, 0);
+  assert.deepEqual(data.periods, baseline.periods.slice(0, -1));
+  assert.equal(new Set(data.orders.map(o => o.trackingNumber)).size, 36);
+  for (const month of data.periods) {
+    const sales = data.orders.filter(o => businessDate(o.createdAt).startsWith(month));
+    assert.deepEqual(sales.map(o => o.sale.packages[0]!.packageId), data.packages.map(p => p.packageId));
+    assert(sales.every(o => o.saleCompletedAt && businessDate(o.saleCompletedAt).startsWith(month)));
+  }
+  assert(data.orders.every(o => o.trackingNumber.startsWith(demoSupplementTracking) && o.agentId === null));
+  assert(data.products.every(p => p.sku.startsWith("DEMO-") && p.available > p.threshold));
+  assert(data.inventory.every(item => item.opening - item.sold === item.onHand && item.reserved === 0));
+});
+
 test("seed CLI refuses unconfirmed resets and production before connecting", () => {
   const path = fileURLToPath(new URL("../src/database/seed.ts", import.meta.url));
   const env = { ...process.env, DB_HOST: "127.0.0.1", DB_PORT: "1", DB_NAME: "tnl_seed_guard", DB_USER: "unused", DB_PASSWORD: "unused", JWT_SECRET: "seed-test-secret-with-at-least-32-characters", NODE_ENV: "test" };
-  for (const args of [["--reset"], ["--reset", "--confirm=wrong"], ["--unexpected"]]) {
+  for (const args of [["--reset"], ["--reset", "--confirm=wrong"], ["--reset", "--append", "--confirm=tnl_seed_guard"], ["--unexpected"]]) {
     const result = spawnSync(process.execPath, ["--import", "tsx", path, ...args], { env, encoding: "utf8" });
     assert.equal(result.status, 1);
     assert(!result.stderr.includes("ECONNREFUSED"), result.stderr);
@@ -83,5 +104,8 @@ test("seed CLI refuses unconfirmed resets and production before connecting", () 
   const preview = spawnSync(process.execPath, ["--import", "tsx", path, "--check"], { env, encoding: "utf8" });
   assert.equal(preview.status, 0, preview.stderr);
   assert.match(preview.stdout, /528 orders/);
+  const appendPreview = spawnSync(process.execPath, ["--import", "tsx", path, "--append", "--check"], { env, encoding: "utf8" });
+  assert.equal(appendPreview.status, 0, appendPreview.stderr);
+  assert.match(appendPreview.stdout, /9 products, 3 packages, 1 customer, 36 orders/);
 });
 
