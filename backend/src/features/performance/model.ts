@@ -18,12 +18,12 @@ export const currentPeriod = () =>
     .format(new Date())
     .slice(0, 7);
 
-export function monthBounds(period: string) {
+export function monthBounds(period: string, months = 1) {
   const valid = periodSchema.parse(period);
   const year = Number(valid.slice(0, 4)),
     month = Number(valid.slice(5, 7));
   return {
-    start: new Date(Date.UTC(year, month - 1, 1) - 8 * 3600000),
+    start: new Date(Date.UTC(year, month - months, 1) - 8 * 3600000),
     end: new Date(Date.UTC(year, month, 1) - 8 * 3600000),
     days: new Date(Date.UTC(year, month, 0)).getUTCDate(),
   };

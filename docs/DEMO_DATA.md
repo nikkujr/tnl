@@ -35,7 +35,7 @@ dataset in one transaction with foreign keys enabled. If an insert fails, the
 data deletion and inserts roll back together. Schema migrations run separately
 and cannot roll back with the data transaction. IDs may advance between resets;
 references and JSON snapshots are mapped to the newly inserted IDs. Tracking
-numbers remain `TNL-DEMO-0001` through `TNL-DEMO-0360`.
+numbers run from `TNL-DEMO-0001` through `TNL-DEMO-0528`.
 
 Workflow settings retain their configured templates but are all disabled. The
 seed sends no email and creates no pending email jobs. Historical campaign and
@@ -69,12 +69,12 @@ attribution and cannot sign in.
 
 | Records | Count / coverage |
 | --- | --- |
-| Products | 60 across 7 IT/mobile categories, plus the migration's Uncategorized category |
-| Packages | 6 with saved component quantities, sensible bundle prices, and fixed/percentage commissions |
+| Products | 69 across 10 categories, plus the migration's Uncategorized category |
+| Packages | 9 with saved component quantities and fixed or percentage commissions, including classroom robotics, an indoor LED wall, and a school science laboratory kit |
 | Staff | 1 active admin, 8 active field agents, 2 active delivery employees |
 | Customers | 60, including agent-owned contacts and an office-owned contact |
-| Orders | 360 live orders using current package sales rules |
-| Completed financial sales | 240 delivered and fully paid |
+| Orders | 528 live orders using current package sales rules |
+| Completed financial sales | 408 delivered and fully paid |
 | Delivered, awaiting payment | 24: 8 unpaid and 16 partially paid |
 | Approved deliveries | 48: 12 each Preparing, Dispatched, In transit and Out for delivery |
 | Pending approval | 30, with recent and overdue examples |
@@ -87,16 +87,16 @@ attribution and cannot sign in.
 | Active delivery jobs | 1 per employee, with assigned queues and destination pins |
 | Campaigns | 4: 1 draft, 1 future scheduled, 2 completed with recipient histories |
 | Import review | 1 unconfirmed batch with 2 ready and 2 attention rows; no imported sales posted |
-| Performance | Monthly targets across the six reporting months, earned package commissions, fixed incentives and admin-approved bonuses |
+| Performance | Monthly targets across 13 reporting months, earned package commissions, fixed incentives and admin-approved bonuses |
 | Inventory / activity | Reconciled opening balances, reservations and delivery deductions; low-stock, out-of-stock and zero-sale products; staff notifications |
 
 ## Demonstration walkthrough
 
 1. Sign in as admin. The dashboard has orders, customer activity, stock alerts
-   and a monthly sales trend. Filter orders to show the approval queue and each
+   and 12 months of revenue shown by month. Filter orders to show the approval queue and each
    delivery/payment state. The pending set includes orders that can be approved.
 2. Open Daily Reports for today, Monthly Reports for the current month, and
-   Overall Reports. Completion dates span the current month and five preceding
+   Overall Reports. Completion dates span the current month and 12 full preceding
    months, with sales today. Compare product movement, top customers/packages,
    slow movers and current stock. The first month's order intake can precede
    that month because preparation starts before financial completion.

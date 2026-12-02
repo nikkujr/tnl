@@ -38,13 +38,12 @@
 
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
 .chart { height: 200px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; align-items: end; padding: 20px 28px; border-top: 1px solid var(--color-border-subtle, #eff0ee); background: repeating-linear-gradient(to bottom, transparent 0, transparent 49px, var(--color-border-subtle, #eef0ed) 50px); }
-.chart div { height: 100%; display: flex; flex-direction: column; justify-content: end; align-items: center; gap: 8px; }
+.chart div { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; align-items: end; justify-items: center; gap: 8px; }
 .chart span { width: 70%; border-radius: 6px 6px 2px 2px; background: var(--color-border, #c4d4cd); }
 .chart span.current { background: var(--green, #465fff); }
 .chart small { color: var(--muted, #667085); font-size: 8px; }
-.chart:has(.minor-tick) { gap: clamp(2px, .3vw, 5px); padding-inline: clamp(12px, 2vw, 28px); }
+.chart.annual { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: clamp(4px, 1vw, 12px); padding-inline: clamp(12px, 2vw, 28px); }
 .chart small { white-space: nowrap; }
-.chart .minor-tick { visibility: hidden; }
 
 .count { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--status-warning-text, #73472c); background: var(--status-warning-bg, #f8e1cf); font-size: 9px; }
 .attention-row { display: grid; grid-template-columns: 24px 1fr auto; gap: 11px; align-items: center; padding: 15px 20px; border-top: 1px solid var(--color-border-subtle, #eff0ee); }
@@ -71,4 +70,7 @@
   .dashboard-grid { grid-template-columns: minmax(0, 1fr); }
   .welcome h2 { font-size: 28px; }
   .live { display: none; }
+}
+@media (max-width: 420px) {
+  .chart.annual .minor-tick { visibility: hidden; }
 }

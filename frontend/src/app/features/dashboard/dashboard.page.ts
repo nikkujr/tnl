@@ -3,7 +3,6 @@ import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angula
 import { Router } from '@angular/router';
 import { forkJoin, interval, of, Subscription } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { fillTrend, type ReportPeriodQuery } from '../reports/reports.model';
 import { ApiService, DashboardSummary, Order, Product } from '../../core/api.service';
 import { SessionService } from '../../core/session.service';
 import { ToastService } from '../../shared/toast.service';
@@ -33,11 +32,7 @@ export class DashboardPage implements OnInit {
     timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit',
   });
   readonly currentMonth = signal<string | null>(null);
-  readonly monthLabel = computed(() => {
-    const month = this.currentMonth() ?? this.monthFormat.format(this.today);
-    const date = new Date(month + '-01T00:00:00Z');
-    return new Intl.DateTimeFormat('en-PH', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(date);
-  });
+  readonly isAdmin = computed(() => this.session()?.role === 'ADMIN');
   readonly loading = signal(true);
   readonly summary = signal<DashboardSummary>({
     totalOrders: 0, pendingOrders: 0, completedOrders: 0, openOrders: 0, revenue: 0,
@@ -52,32 +47,26 @@ export class DashboardPage implements OnInit {
   readonly recentOrders = computed(() => this.orders().slice(0, 4));
 
   readonly revenueBars = computed(() => {
-    const trend = this.summary().revenueTrend;
-    const month = this.currentMonth();
-    if (trend && month) {
-      const rows = fillTrend({ period: 'monthly', selection: month, trend }, (label) => ({ label, revenue: 0 }));
-      const maximum = Math.max(...rows.map((row) => row.revenue), 1);
-      return rows.map(({ label, revenue }) => ({
-        key: label,
-        month: label.slice(8),
-        revenue,
-        value: Math.max(0, (revenue / maximum) * 100),
-      }));
-    }
-    const values = new Map(this.summary().monthlyRevenue.map((item) => [item.month, item.revenue]));
-    const months = Array.from({ length: 6 }, (_, index) => {
-      const date = new Date(this.today.getFullYear(), this.today.getMonth() - 5 + index, 1);
-      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-      return { key, month: date.toLocaleString('en', { month: 'short' }), revenue: values.get(key) ?? 0 };
+    const { revenueTrend, monthlyRevenue } = this.summary();
+    const values = new Map(revenueTrend?.map(({ label, revenue }) => [label, revenue])
+      ?? monthlyRevenue.map(({ month, revenue }) => [month, revenue]));
+    const [year, month] = (this.currentMonth() ?? this.monthFormat.format(this.today)).split('-').map(Number);
+    const count = this.isAdmin() ? 12 : 6;
+    const months = Array.from({ length: count }, (_, index) => {
+      const date = new Date(Date.UTC(year, month - count + index, 1));
+      const key = date.toISOString().slice(0, 7);
+      return { key, month: date.toLocaleString('en-PH', { timeZone: 'UTC', month: 'short' }), revenue: values.get(key) ?? 0 };
     });
     const maximum = Math.max(...months.map((item) => item.revenue), 1);
     return months.map((item) => ({ ...item, value: item.revenue === 0 ? 0 : Math.max(6, (item.revenue / maximum) * 100) }));
   });
+  readonly revenueChartLabel = computed(() => this.loading() ? 'Loading revenue'
+    : this.revenueBars().map((bar) => `${bar.key}, ${this.money(bar.revenue)}`).join('. '));
 
   readonly metrics = computed(() => {
     const summary = this.summary();
     return [
-      { label: 'Revenue', value: this.money(summary.revenue), change: 'Paid', note: 'recognized', icon: 'commissions' as AppIconName, destination: 'orders' as const },
+      { label: 'Revenue', value: this.money(summary.revenue), change: 'Paid', note: this.isAdmin() ? 'last 12 months' : 'recognized', icon: 'commissions' as AppIconName, destination: 'orders' as const },
       { label: 'Open orders', value: String(summary.openOrders), change: `${summary.pendingOrders} pending`, note: 'now', icon: 'orders' as AppIconName, destination: 'orders' as const, filter: 'Open' },
       this.session()?.role === 'ADMIN'
         ? { label: 'Customers', value: String(summary.totalCustomers), change: 'Live', note: 'records', icon: 'customers' as AppIconName, destination: 'customers' as const }
@@ -111,10 +100,9 @@ export class DashboardPage implements OnInit {
     this.loading.set(true);
     const isAdmin = this.session()?.role === 'ADMIN';
     const month = this.monthFormat.format(new Date());
-    const period: ReportPeriodQuery | undefined = isAdmin ? { period: 'monthly', month } : undefined;
     this.request = forkJoin({
-      dashboard: this.api.getDashboard(period),
-      orders: this.api.getOrders({ limit: 4, period }),
+      dashboard: this.api.getDashboard(isAdmin ? { period: 'annual', month } : undefined),
+      orders: this.api.getOrders({ limit: 4 }),
       pending: this.api.getOrders({ status: 'Pending', limit: 1 }),
       products: isAdmin ? this.api.getProducts({ limit: 100 }) : of({ data: [] as Product[] })
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({

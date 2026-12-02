@@ -31,9 +31,9 @@ For a Linux VPS with Docker, use the [deployment folder](deployment/README.md) f
 
 Use `npm run build`, `npm start`, and `npm run worker:start` for compiled production processes. Both API and worker require the same database and mail configuration. Set `PUBLIC_APP_URL` to the customer-facing HTTPS origin for activation, reset, and unsubscribe links. Run migrations before either process starts. Do not run the demo seed against production data.
 
-The panel-defense seed creates 60 IT/mobile products, 6 packages, 8 agents,
-2 delivery staff, 60 customers with portal accounts, and 360 orders across six
-reporting months, plus CRM, inventory, delivery, campaign and performance data.
+The panel-defense seed creates 69 products, 9 packages, 8 agents,
+2 delivery staff, 60 customers with portal accounts, and 528 orders across 12 full
+months plus the current month, along with CRM, inventory, delivery, campaign and performance data.
 Dates follow the day you run it using the Manila business calendar.
 
 - Admin: `admin@tnl.local`

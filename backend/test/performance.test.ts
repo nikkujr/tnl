@@ -25,6 +25,12 @@ test("monthly performance uses Manila boundaries and validates months", () => {
     assert(!periodSchema.safeParse(period).success);
 });
 
+test("a 12-month window ends at the next Manila month boundary", () => {
+  const bounds = monthBounds("2026-01", 12);
+  assert.equal(bounds.start.toISOString(), "2025-01-31T16:00:00.000Z");
+  assert.equal(bounds.end.toISOString(), "2026-01-31T16:00:00.000Z");
+});
+
 test(
   "performance report and reward approvals against isolated MySQL",
   { skip: process.env.TNL_INTEGRATION !== "1", timeout: 120000 },

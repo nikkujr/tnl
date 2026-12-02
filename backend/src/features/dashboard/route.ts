@@ -1,12 +1,20 @@
 import { Router } from "express";
 import { db } from "../../database/connection.js";
 import { authenticate, authorize } from "../../shared/auth.js";
+import { HttpError } from "../../shared/http.js";
 import { saleTotalSql } from "../orders/queries.js";
+import { monthBounds, periodSchema } from "../performance/model.js";
 import { optionalReportPeriod, reportBounds } from "../reports/model.js";
 
 const router = Router();
 router.get("/", authenticate, authorize("ADMIN", "AGENT"), async (req, res, next) => {
   try {
+    const annual = req.query.period === "annual";
+    const month = annual ? periodSchema.safeParse(req.query.month) : null;
+    if (month && !month.success) throw new HttpError(400, "Choose a valid ending month for the annual dashboard.");
+    const period = annual ? null : optionalReportPeriod(req.query);
+    const bounds = month ? monthBounds(month.data, 12) : period && reportBounds(period);
+    const hasPeriod = annual || period !== null;
     const agentFilter = req.user!.role === "AGENT" ? " WHERE agent_id=?" : "";
     const args = req.user!.role === "AGENT" ? [req.user!.id] : [];
     const [orderRows] = await db.query<any[]>(
@@ -30,15 +38,13 @@ router.get("/", authenticate, authorize("ADMIN", "AGENT"), async (req, res, next
       "SELECT COUNT(*) totalProducts,SUM(stock_on_hand-stock_reserved<=low_stock_threshold) lowStockProducts FROM products WHERE active=TRUE",
     );
     const monthlyFilter = req.user!.role === "AGENT" ? " AND o.agent_id=?" : "";
-    const period = optionalReportPeriod(req.query);
-    const bounds = period && reportBounds(period);
     const bucket = period?.period === "daily" ? "%Y-%m-%d %H:00" : period?.period === "monthly" ? "%Y-%m-%d" : "%Y-%m";
     const [revenueRows] = await db.query<any[]>(
       `SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 8 HOUR),'${bucket}') label,
       COALESCE(SUM(${saleTotalSql("o")}),0) revenue
       FROM orders o
       WHERE o.payment_status='PAID' AND o.order_status NOT IN ('CANCELLED','REJECTED')
-        ${bounds ? "AND o.created_at>=? AND o.created_at<?" : period ? "" : "AND o.created_at>=DATE_FORMAT(DATE_SUB(CURRENT_DATE,INTERVAL 5 MONTH),'%Y-%m-01')"}
+        ${bounds ? "AND o.created_at>=? AND o.created_at<?" : hasPeriod ? "" : "AND o.created_at>=DATE_FORMAT(DATE_SUB(CURRENT_DATE,INTERVAL 5 MONTH),'%Y-%m-01')"}
         ${monthlyFilter}
       GROUP BY label
       ORDER BY label`,
@@ -57,12 +63,12 @@ router.get("/", authenticate, authorize("ADMIN", "AGENT"), async (req, res, next
         completedOrders: Number(totals.completedOrders ?? 0),
         openOrders: Number(totals.openOrders ?? 0),
         activeDeliveries: Number(totals.activeDeliveries ?? 0),
-        revenue: period ? revenueTrend.reduce((total, row) => total + row.revenue, 0) : Number(totals.revenue ?? 0),
+        revenue: hasPeriod ? revenueTrend.reduce((total, row) => total + row.revenue, 0) : Number(totals.revenue ?? 0),
         totalCustomers: Number(totals.totalCustomers ?? 0),
         totalProducts: Number(totals.totalProducts ?? 0),
         lowStockProducts: Number(totals.lowStockProducts ?? 0),
-        monthlyRevenue: period ? [] : revenueTrend.map(({ label, revenue }) => ({ month: label, revenue })),
-        ...(period ? { revenueTrend } : {}),
+        monthlyRevenue: hasPeriod ? [] : revenueTrend.map(({ label, revenue }) => ({ month: label, revenue })),
+        ...(hasPeriod ? { revenueTrend } : {}),
         notifications: activityRows,
       },
     });

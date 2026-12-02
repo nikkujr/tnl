@@ -67,6 +67,15 @@ const catalog: Array<[string, string, number, string]> = [
   ["Mobile Accessories", "Samsung Galaxy A16 Tempered Glass", 149, "Screen protector fitted to the Galaxy A16."],
   ["Mobile Accessories", "Samsung Galaxy A16 Clear Case", 199, "Clear protective case fitted to the Galaxy A16."],
   ["Mobile Accessories", "Bluetooth Wireless Earbuds", 895, "Wireless earbuds with charging case for calls and music."],
+  ["Robotics", "Programmable Robotics Controller", 2950, "USB-programmable controller for classroom robotics projects."],
+  ["Robotics", "Robot Chassis and Sensor Kit", 2450, "Two-wheel chassis with motors, line sensors and a distance sensor."],
+  ["Robotics", "Rechargeable Robot Power Pack", 850, "Rechargeable power pack with a compatible charger."],
+  ["LED Displays", "Indoor LED Wall Panel", 14500, "Modular indoor display panel for school halls and presentation spaces."],
+  ["LED Displays", "LED Wall Video Controller", 12800, "HDMI video controller for a small indoor LED wall."],
+  ["LED Displays", "LED Wall Mounting and Cable Kit", 8500, "Mounting frame, power leads and data cables for a 2×2 panel layout."],
+  ["Science Laboratory", "Student Compound Microscope", 8900, "Compound microscope for classroom observation and introductory laboratory work."],
+  ["Science Laboratory", "Prepared Microscope Slide Set", 1495, "Prepared classroom slides for introductory microscopy."],
+  ["Science Laboratory", "Lab Goggles and Apron Set", 950, "Reusable safety goggles and a splash-resistant lab apron."],
 ];
 
 const agentNames = ["Jamie Co", "Paolo Reyes", "Angela Dela Cruz", "Miguel Mendoza", "Bea Villanueva", "Carlo Navarro", "Rica Bautista", "Enzo Garcia"];
@@ -104,7 +113,7 @@ export function buildDemoData(now = new Date()) {
   if (!Number.isFinite(now.getTime())) throw new Error("Invalid seed date");
   const local = new Date(now.getTime() + MANILA_OFFSET);
   const monthStart = (offset: number) => new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() + offset, 1) - MANILA_OFFSET);
-  const start = monthStart(-5);
+  const start = monthStart(-12);
   const currentMonth = businessDate(monthStart(0)).slice(0, 7);
   let randomState = 20261004;
   const random = () => ((randomState = (Math.imul(1664525, randomState) + 1013904223) >>> 0) / 4294967296);
@@ -123,6 +132,11 @@ export function buildDemoData(now = new Date()) {
     const p = products[id - 1]!;
     return { productId: p.id, productName: p.name, sku: p.sku, quantity };
   };
+  const classroomPackages = [
+    { packageId: 7, name: "Classroom Robotics Starter", description: "Programmable controller, two-wheel chassis, sensors and rechargeable power pack.", sellingPrice: 5995, commissionType: "FIXED" as const, commissionValue: 300, components: [component(61), component(62), component(63)] },
+    { packageId: 8, name: "Indoor LED Wall 2×2", description: "Four indoor panels, an HDMI video controller, mounting frame and cabling.", sellingPrice: 75900, commissionType: "PERCENTAGE" as const, commissionValue: 3, components: [component(64, 4), component(65), component(66)] },
+    { packageId: 9, name: "School Science Laboratory Starter", description: "A compound microscope, prepared slides and two goggle and apron sets.", sellingPrice: 11995, commissionType: "FIXED" as const, commissionValue: 500, components: [component(67), component(68), component(69, 2)] },
+  ];
   const packages = [
     { packageId: 1, name: "Galaxy A16 Everyday Essentials", description: "Galaxy A16 128GB, fitted case and glass, USB-C charger and cable.", sellingPrice: 9490, commissionType: "FIXED" as const, commissionValue: 350, components: [component(1), component(58), component(59), component(54), component(55)] },
     { packageId: 2, name: "Student Laptop Starter", description: "Acer Aspire Lite 14 with wireless mouse, laptop stand and 64GB flash drive.", sellingPrice: 28995, commissionType: "FIXED" as const, commissionValue: 900, components: [component(11), component(25), component(30), component(50)] },
@@ -130,6 +144,7 @@ export function buildDemoData(now = new Date()) {
     { packageId: 4, name: "Small Shop Checkout Hardware", description: "Mini PC, 24-inch monitor, keyboard/mouse, receipt printer, scanner, cash drawer and thermal paper. POS software sold separately.", sellingPrice: 32995, commissionType: "FIXED" as const, commissionValue: 1200, components: [component(17), component(21), component(24), component(36), component(37), component(38), component(39, 2)] },
     { packageId: 5, name: "Home Wi-Fi Coverage Kit", description: "Two-unit mesh kit, five-port gigabit switch, two Cat6 cables and surge protector.", sellingPrice: 5795, commissionType: "PERCENTAGE" as const, commissionValue: 5, components: [component(42), component(43), component(44, 2), component(53)] },
     { packageId: 6, name: "Print & Study Home Office", description: "HP Laptop 15, Epson L3210 printer, wireless mouse and two reams of A4 paper.", sellingPrice: 38995, commissionType: "PERCENTAGE" as const, commissionValue: 3.5, components: [component(14), component(31), component(25), component(40, 2)] },
+    ...classroomPackages,
   ];
   const packageChoices = [0, 0, 0, 1, 1, 2, 3, 4, 4, 5];
   // Keep some stocked products unsold so slow-mover reports tell a useful story.
@@ -143,7 +158,7 @@ export function buildDemoData(now = new Date()) {
     return { items, packages: bundle };
   };
   const orders: DemoOrder[] = [];
-  const addOrder = (completedAt: Date, status: DemoOrder["orderStatus"], delivery: DemoOrder["deliveryStatus"], payment: DemoOrder["paymentStatus"]) => {
+  const addOrder = (completedAt: Date, status: DemoOrder["orderStatus"], delivery: DemoOrder["deliveryStatus"], payment: DemoOrder["paymentStatus"], bundle?: typeof packages[number]) => {
     const id = orders.length + 1;
     const monthSaleIndex = status === "COMPLETED" && payment === "PAID" && businessDate(completedAt).startsWith(currentMonth)
       ? orders.filter(o => o.saleCompletedAt && businessDate(o.saleCompletedAt).startsWith(currentMonth)).length : -1;
@@ -153,7 +168,8 @@ export function buildDemoData(now = new Date()) {
     const approved = delivery !== null;
     const createdAt = new Date(completedAt.getTime() - (approved ? 2 + id % 4 : 0) * DAY);
     const approvedAt = approved ? new Date(createdAt.getTime() + 4 * 3600000) : null;
-    const s = monthSaleIndex >= 0 && monthSaleIndex < 7
+    const s = bundle ? { items: [], packages: [{ ...bundle, quantity: 1 }] }
+      : monthSaleIndex >= 0 && monthSaleIndex < 7
       ? { items: [], packages: [{ ...packages[[1, 2, 3, 5, 1, 2, 3][monthSaleIndex]!]!, quantity: 1 }] } : sale(id);
     const deliveryChangedAt = delivery === "PREPARING" ? approvedAt : approved ? new Date(completedAt.getTime() - (delivery === "DELIVERED" && payment === "PAID" && id % 4 === 0 ? DAY : 0)) : null;
     orders.push({ id, customerId: customer.id, agentId: customer.agentId, employeeId: approved && (delivery !== "PREPARING" || id % 3 !== 0) ? 10 + id % 2 : null, trackingNumber: `TNL-DEMO-${String(id).padStart(4, "0")}`, sale: s, orderStatus: status, deliveryStatus: delivery, paymentStatus: payment, paymentMethod: pick(["Cash", "Cash on delivery", "Bank transfer", "Card"]), createdAt, approvedAt, deliveryChangedAt, saleCompletedAt: delivery === "DELIVERED" && payment === "PAID" ? completedAt : null, updatedAt: completedAt });
@@ -177,6 +193,16 @@ export function buildDemoData(now = new Date()) {
   for (let i = 0; i < 12; i++) addOrder(new Date(now.getTime() - (i + 2) * DAY), "CANCELLED", null, "UNPAID");
   for (let i = 0; i < 6; i++) addOrder(new Date(now.getTime() - (i + 3) * DAY), "REJECTED", null, "UNPAID");
 
+  // Keep existing walkthrough tracking numbers while adding seven older months.
+  for (let offset = -12; offset < -5; offset++) {
+    const begin = monthStart(offset).getTime();
+    const span = monthStart(offset + 1).getTime() - begin;
+    for (let i = 0; i < 24; i++) {
+      const at = new Date(begin + span * (i + 0.5) / 24);
+      addOrder(at, "COMPLETED", "DELIVERED", "PAID", i % 8 === 0 ? classroomPackages[i / 8] : undefined);
+    }
+  }
+
   const inventory = products.map(p => {
     let sold = 0, reserved = 0;
     for (const o of orders) {
@@ -186,7 +212,7 @@ export function buildDemoData(now = new Date()) {
     }
     return { productId: p.id, sold, reserved, opening: sold + reserved + p.available, onHand: reserved + p.available };
   });
-  const periods = Array.from({ length: 6 }, (_, i) => businessDate(monthStart(i - 5)).slice(0, 7));
+  const periods = Array.from({ length: 13 }, (_, i) => businessDate(monthStart(i - 12)).slice(0, 7));
   const targets = periods.flatMap(period => users.filter(u => u.role === "AGENT" && businessDate(u.createdAt).slice(0, 7) <= period).map(agent => {
     const sales = orders.filter(o => o.agentId === agent.id && o.saleCompletedAt && businessDate(o.saleCompletedAt).startsWith(period)).reduce((sum, o) => sum + totalCents(o.sale), 0) / 100;
     const salesTarget = Math.max(15000, Math.ceil(sales * (agent.id % 3 === 0 ? 1.3 : 0.75) / 5000) * 5000);

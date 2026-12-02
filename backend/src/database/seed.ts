@@ -73,7 +73,7 @@ export async function seedDefenseData(data: DemoData, reset = false) {
     for (const p of data.products) {
       if (!categoryIds.has(p.category)) categoryIds.set(p.category, await insert(c,
         "INSERT INTO categories(name,description,created_at) VALUES(?,?,?)",
-        [p.category, `IT and mobile retail: ${p.category.toLowerCase()}.`, catalogCreatedAt]));
+        [p.category, `Demo catalog: ${p.category.toLowerCase()}.`, catalogCreatedAt]));
       const inventory = data.inventory.find(i => i.productId === p.id)!;
       const productId = await insert(c,
         "INSERT INTO products(category_id,name,sku,price,description,stock_on_hand,stock_reserved,low_stock_threshold,reorder_level,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -189,9 +189,12 @@ export async function seedDefenseData(data: DemoData, reset = false) {
       if (target.agentId === 2 || target.agentId === 3) await insert(c, "INSERT INTO agent_rewards(agent_id,period,kind,amount,reason,approved_by,idempotency_key,created_at) VALUES(?,?,'BONUS',?,?,?,?,?)", [userIds.get(target.agentId), target.period, target.agentId === 2 ? 1250 : 750, target.agentId === 2 ? "Repeat-business referrals and complete customer handover records." : "Prompt follow-up replies and coordinated small-business installations.", adminId, `demo-bonus-${target.agentId}-${target.period}`, approvedAt]);
     }
     // Submitted requests reserve nothing; converted snapshots match their linked orders.
-    const converted = data.orders.filter(o => o.sale.packages.length && !o.sale.items.length && o.paymentMethod !== "Cash").slice(-8);
+    const converted = data.orders.filter(o => o.orderStatus === "COMPLETED"
+      && o.sale.packages.length && !o.sale.items.length && o.paymentMethod !== "Cash")
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 8);
+    const pendingOrders = data.orders.filter(o => o.orderStatus === "PENDING");
     for (let i = 0; i < 24; i++) {
-      const o = i < 8 ? converted[i]! : data.orders[312 + (i - 8)]!;
+      const o = i < 8 ? converted[i]! : pendingOrders[i - 8]!;
       const customer = data.customers[o.customerId - 1]!;
       const status = i < 8 ? "CONVERTED" : i < 20 ? "SUBMITTED" : "DECLINED";
       await insert(c, "INSERT INTO customer_order_requests(customer_id,agent_id,status,snapshot,delivery_address,payment_method,order_id,decline_reason,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)", [customerIds.get(o.customerId), o.agentId ? userIds.get(o.agentId) : null, status, JSON.stringify(mapSale(o.sale)), customer.address, o.paymentMethod === "Cash" ? "Cash on delivery" : o.paymentMethod, status === "CONVERTED" ? orderIds.get(o.id) : null, status === "DECLINED" ? "Customer requested a different configuration; please submit the revised package." : null, new Date(Math.max(customer.createdAt.getTime(), o.createdAt.getTime() - 3600000)), o.updatedAt]);

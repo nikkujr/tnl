@@ -11,18 +11,21 @@ test("defense data respects business states, stock, ownership and Manila date bo
   for (const date of ["2026-10-04T07:00:00Z", "2027-01-01T00:01:00Z", "2028-02-29T10:00:00Z"]) {
     const data = buildDemoData(new Date(date));
     assert.deepEqual(data, buildDemoData(new Date(date)), "stable fixtures for the same anchor");
-    assert.equal(data.products.length, 60);
-    assert.equal(data.packages.length, 6);
+    assert.equal(data.products.length, 69);
+    assert.equal(data.packages.length, 9);
     assert.equal(data.users.filter(u => u.role === "AGENT").length, 8);
     assert.equal(data.users.filter(u => u.role === "DELIVERY").length, 2);
     assert.equal(data.customers.length, 60);
-    assert.equal(data.orders.length, 360);
-    assert.equal(new Set(data.orders.map(o => o.trackingNumber)).size, 360);
+    assert.equal(data.orders.length, 528);
+    assert.equal(new Set(data.orders.map(o => o.trackingNumber)).size, data.orders.length);
     assert.deepEqual([...new Set(data.orders.map(o => o.orderStatus))].sort(), ["APPROVED", "CANCELLED", "COMPLETED", "PENDING", "REJECTED"]);
-    assert.equal(data.orders.filter(o => o.saleCompletedAt).length, 240);
+    const completed = data.orders.filter(o => o.saleCompletedAt);
+    assert.equal(completed.length, 408);
     assert.equal(data.orders.filter(o => o.deliveryStatus === "DELIVERED" && !o.saleCompletedAt).length, 24);
     assert.equal(data.orders.filter(o => o.orderStatus === "APPROVED").length, 48);
-    assert.equal(new Set(data.orders.flatMap(o => o.saleCompletedAt ? [businessDate(o.saleCompletedAt).slice(0, 7)] : [])).size, 6);
+    const salesMonths = new Set(completed.map(o => businessDate(o.saleCompletedAt!).slice(0, 7)));
+    assert.equal(salesMonths.size, 13);
+    assert.deepEqual([...salesMonths].sort(), data.periods);
     assert(data.orders.some(o => o.saleCompletedAt && businessDate(o.saleCompletedAt) === businessDate(data.now)));
     assert(data.orders.some(o => o.sale.items.length && o.sale.packages.length));
     assert(data.orders.some(o => o.saleCompletedAt && o.agentId === null));
@@ -39,6 +42,13 @@ test("defense data respects business states, stock, ownership and Manila date bo
     for (const p of data.packages) {
       const componentPrice = p.components.reduce((sum, part) => sum + data.products[part.productId - 1]!.price * part.quantity, 0);
       assert(p.sellingPrice <= componentPrice, `${p.name} offers a sensible bundle price`);
+    }
+    for (const category of ["Robotics", "LED Displays", "Science Laboratory"]) {
+      const componentIds = new Set(data.products.filter(p => p.category === category).map(p => p.id));
+      const bundle = data.packages.find(p => p.components.every(part => componentIds.has(part.productId)));
+      assert(bundle, `Missing package for ${category}`);
+      assert(bundle.components.every(part => data.products[part.productId - 1]!.available >= part.quantity));
+      assert(completed.some(o => o.sale.packages.some(p => p.packageId === bundle.packageId)));
     }
     for (const i of data.inventory) {
       const sold = data.orders.filter(o => o.deliveryStatus === "DELIVERED").reduce((sum, o) => sum + (requirements(o.sale).find(r => r.productId === i.productId)?.quantity ?? 0), 0);
@@ -72,6 +82,6 @@ test("seed CLI refuses unconfirmed resets and production before connecting", () 
   assert.match(production.stderr, /disabled in production/);
   const preview = spawnSync(process.execPath, ["--import", "tsx", path, "--check"], { env, encoding: "utf8" });
   assert.equal(preview.status, 0, preview.stderr);
-  assert.match(preview.stdout, /360 orders/);
+  assert.match(preview.stdout, /528 orders/);
 });
 

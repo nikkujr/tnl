@@ -335,7 +335,7 @@ export class ApiService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = environment.apiUrl;
 
-  getDashboard(period?: ReportPeriodQuery): Observable<ApiResponse<DashboardSummary>> {
+  getDashboard(period?: ReportPeriodQuery | { period: 'annual'; month: string }): Observable<ApiResponse<DashboardSummary>> {
     return this.http.get<ApiResponse<DashboardSummary>>(`${this.baseUrl}/dashboard`, period ? { params: { ...period } } : {});
   }
   logout(): Observable<unknown> {

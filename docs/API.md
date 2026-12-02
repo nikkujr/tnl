@@ -45,7 +45,7 @@ Run migrations before using these endpoints. Staff tokens without a version are 
 
 ### `GET /dashboard`
 
-The Overview can pass `period=daily&date=YYYY-MM-DD`, `period=monthly&month=YYYY-MM`, or `period=overall`. With a period, `revenue` and `revenueTrend` summarize paid orders by creation time in Asia/Manila, excluding cancelled and rejected orders. Trend buckets are hourly, daily, or monthly respectively. Operational counts describe current records. `GET /orders` accepts the same period parameters for recent-order filtering.
+The Admin Overview uses `period=annual&month=YYYY-MM` for the 12 months ending with the specified month. The dashboard also accepts `period=daily&date=YYYY-MM-DD`, `period=monthly&month=YYYY-MM`, and `period=overall`. With a period, `revenue` and `revenueTrend` summarize paid orders by creation time in Asia/Manila, excluding cancelled and rejected orders. The daily view uses hourly buckets, the monthly view uses daily buckets, and the annual and overall views use monthly buckets. Operational counts describe current records. `GET /orders` supports daily, monthly, and overall filtering.
 
 Returns the role-scoped order counts, recognized paid revenue, total customers,
 product count, and low-stock count.

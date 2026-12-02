@@ -32,7 +32,7 @@ input[aria-invalid='true'], select[aria-invalid='true'], textarea[aria-invalid='
   letter-spacing: normal;
   grid-column: 1 / -1;
 }
-fieldset:has(input[aria-invalid='true']) { border: 1px solid var(--status-danger-text, #a44355); border-radius: 8px; }
+fieldset:not(.address-fields):has(input[aria-invalid='true']) { border: 1px solid var(--status-danger-text, #a44355); border-radius: 8px; }
 
 // Global so it reaches every lazy-loaded feature page regardless of Angular's
 // per-component style encapsulation — placeholder color must track the active theme.

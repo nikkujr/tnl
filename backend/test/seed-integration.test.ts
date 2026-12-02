@@ -26,16 +26,16 @@ test("seed/reset persists report-ready data, rolls back failures and remains usa
     const data = buildDemoData();
     const count = async (table: string) => Number((await db.query(`SELECT COUNT(*) count FROM ${table}`))[0][0].count);
     await seed.seedDefenseData(data);
-    assert.equal(await count("orders"), 360);
+    assert.equal(await count("orders"), data.orders.length);
     const populated = spawnSync(process.execPath, ["--import", "tsx", fileURLToPath(new URL("../src/database/seed.ts", import.meta.url))], { env: process.env, encoding: "utf8" });
     assert.equal(populated.status, 1, populated.stderr);
     assert.match(populated.stderr, /already contains/);
     assert(!populated.stdout.includes("Applied"), "refuse before migrations");
     await assert.rejects(seed.seedDefenseData(data), /already contains/);
-    assert.equal(await count("orders"), 360);
+    assert.equal(await count("orders"), data.orders.length);
     const verify = async () => {
-      assert.equal(await count("products"), 60);
-      assert.equal(await count("packages"), 6);
+      assert.equal(await count("products"), data.products.length);
+      assert.equal(await count("packages"), data.packages.length);
       assert.equal(await count("customers"), 60);
       assert.equal(await count("customer_accounts"), 60);
       assert.equal(await count("customer_order_requests"), 24);
@@ -45,7 +45,7 @@ test("seed/reset persists report-ready data, rolls back failures and remains usa
       assert.equal(await count("leads"), 24);
       assert.equal(await count("order_followups"), 16);
       assert.equal(await count("delivery_active_jobs"), 2);
-      assert.equal(await count("delivery_completions"), 264);
+      assert.equal(await count("delivery_completions"), data.orders.filter(o => o.deliveryStatus === "DELIVERED").length);
       const [slaStates] = await db.query(`SELECT
         SUM(o.delivery_status='DELIVERED' AND dc.completed_at<=o.delivery_sla_due_at) met,
         SUM(o.delivery_status='DELIVERED' AND dc.completed_at>o.delivery_sla_due_at) breached,
@@ -75,10 +75,10 @@ test("seed/reset persists report-ready data, rolls back failures and remains usa
       const c = await db.getConnection();
       try {
         const report = await getReport(c, { period: "overall" });
-        assert.equal(Number(report.totals.completedSales), 240);
+        assert.equal(Number(report.totals.completedSales), data.orders.filter(o => o.saleCompletedAt).length);
         assert.equal(Math.round(report.totals.revenue * 100), data.orders.filter(o => o.saleCompletedAt).reduce((sum, o) => sum + totalCents(o.sale), 0));
-        assert.equal(report.trend.length, 6);
-        assert.equal(report.packages.length, 6);
+        assert.deepEqual(report.trend.map(row => row.label), data.periods);
+        assert.equal(report.packages.length, data.packages.length);
         assert(report.slowProducts.some(p => p.unitsSold === 0));
         assert(report.stockAlerts.length > 0);
         const daily = await getReport(c, { period: "daily", date: businessDate(data.now) });
@@ -92,15 +92,20 @@ test("seed/reset persists report-ready data, rolls back failures and remains usa
     await db.query("CREATE TRIGGER demo_fail_insert BEFORE INSERT ON products FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Injected seed failure'");
     await assert.rejects(seed.seedDefenseData(data, true), /Injected seed failure/);
     await db.query("DROP TRIGGER demo_fail_insert");
-    assert.equal(await count("orders"), 360);
+    assert.equal(await count("orders"), data.orders.length);
     const [restored] = await db.query("SELECT id FROM orders ORDER BY id LIMIT 1");
     assert.equal(restored[0].id, oldOrder[0].id);
     assert.equal(Number((await db.query("SELECT enabled FROM automation_settings WHERE workflow='LOW_STOCK'"))[0][0].enabled), 1);
     await seed.seedDefenseData(data, true);
     await verify();
-    const resetCli = spawnSync(process.execPath, ["--import", "tsx", fileURLToPath(new URL("../src/database/seed.ts", import.meta.url)), "--reset", `--confirm=${schema}`], { env: process.env, encoding: "utf8" });
+    // Keep the CLI reset on the same fixture clock if the test crosses Manila midnight.
+    const clock = `Date = new Proxy(Date, { construct: (target, args) => new target(...(args.length ? args : [${data.now.getTime()}])) })`;
+    const resetCli = spawnSync(process.execPath, [
+      "--import", `data:text/javascript,${encodeURIComponent(clock)}`, "--import", "tsx",
+      fileURLToPath(new URL("../src/database/seed.ts", import.meta.url)), "--reset", `--confirm=${schema}`,
+    ], { env: process.env, encoding: "utf8" });
     assert.equal(resetCli.status, 0, resetCli.stderr);
-    assert.match(resetCli.stdout, /orders: 360/);
+    assert.match(resetCli.stdout, new RegExp(`orders: ${data.orders.length}`));
     await verify();
 
     const { app } = await import("../src/app.js");
@@ -114,6 +119,22 @@ test("seed/reset persists report-ready data, rolls back failures and remains usa
       return value.data;
     }
     const staff = await call("auth/login", "", { email: "admin@tnl.local", password: demoPassword });
+    const month = data.periods.at(-1)!;
+    const annualMonths = data.periods.slice(-12);
+    const annual = await call(`dashboard?period=annual&month=${month}`, staff.token);
+    const expectedTrend = annualMonths.map(label => ({
+      label,
+      revenue: data.orders.filter(o => o.paymentStatus === "PAID"
+        && !["CANCELLED", "REJECTED"].includes(o.orderStatus)
+        && businessDate(o.createdAt).slice(0, 7) === label)
+        .reduce((sum, o) => sum + totalCents(o.sale), 0),
+    })).filter(row => row.revenue > 0);
+    assert.deepEqual(annual.revenueTrend.map((row: { label: string; revenue: number }) => ({
+      label: row.label, revenue: Math.round(row.revenue * 100),
+    })), expectedTrend);
+    assert.equal(Math.round(annual.revenue * 100), expectedTrend.reduce((sum, row) => sum + row.revenue, 0));
+    assert.equal(annual.openOrders, data.orders.filter(o => ["PENDING", "APPROVED"].includes(o.orderStatus)).length);
+    await call("dashboard?period=annual&month=2026-13", staff.token, undefined, "GET", 400);
     const performance = await call(`performance?month=${data.periods.at(-1)}`, staff.token);
     assert.equal(performance.agents.length, 8);
     assert(performance.agents.some((a: any) => a.incentiveStatus === "APPROVED"));
