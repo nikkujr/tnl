@@ -94,7 +94,8 @@ test("demo supplement has repeat buyers, varied purchases and 12 complete Manila
   assert.deepEqual([...new Set(data.orders.map(o => o.sale.packages[0]!.packageId))].sort(), data.packages.map(p => p.packageId));
   assert(data.orders.every(o => Boolean(o.paymentReference) === ["Bank transfer", "Card"].includes(o.paymentMethod)));
   assert(data.orders.every(o => o.trackingNumber.startsWith(demoSupplementTracking) && o.agentId === null));
-  assert(data.products.every(p => p.sku.startsWith("DEMO-") && p.available > p.threshold));
+  assert(data.products.every(p => p.sku.startsWith("TNL-EDU-") && p.available > p.threshold));
+  assert.doesNotMatch(JSON.stringify([data.customers, data.products, data.packages, data.orders]), /demo/i);
   assert(data.inventory.every(item => item.opening - item.sold === item.onHand && item.reserved === 0));
 });
 

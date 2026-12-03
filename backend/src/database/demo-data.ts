@@ -3,7 +3,7 @@ import { requirements, totalCents, type Sale } from "../features/orders/sales.js
 const DAY = 86400000;
 const MANILA_OFFSET = 8 * 3600000;
 export const demoPassword = "TnlDemo123!";
-export const demoSupplementTracking = "TNL-DEMO-SALES-";
+export const demoSupplementTracking = "TNL-SO-";
 export const businessDate = (date: Date) => new Date(date.getTime() + MANILA_OFFSET).toISOString().slice(0, 10);
 
 // Illustrative PHP prices and fictional contacts, not a supplier price list or real customer records.
@@ -239,26 +239,28 @@ export function buildDemoSupplement(data: DemoData): DemoData {
   const customers = names.map((name, i) => ({
     ...data.customers[i]!,
     name,
-    email: `demo.${name.toLowerCase().replace(" ", ".")}@example.test`,
+    email: `${name.toLowerCase().replace(" ", ".")}@example.test`,
     phone: `091755509${String(60 + i)}`,
     createdAt: new Date(data.start.getTime() - (12 + i * 3) * DAY),
     agentId: null,
     optedIn: false,
   }));
-  // Keep these catalog keys distinct from the original single-buyer demo batch.
-  const packages = [7, 8, 9].map(packageId => {
+  const educationSku = (sku: string) => sku.replace("TNL-", "TNL-EDU-");
+  const packages = [
+    { packageId: 7, name: "Robotics Classroom Starter Kit" },
+    { packageId: 8, name: "Indoor LED Video Wall Package" },
+    { packageId: 9, name: "School Laboratory Essentials Kit" },
+  ].map(({ packageId, name }) => {
     const bundle = data.packages.find(item => item.packageId === packageId)!;
     return {
       ...bundle,
-      name: `${bundle.name} (Demo Sales)`,
-      components: bundle.components.map(part => ({
-        ...part, sku: `DEMO-SALES-${part.sku}`, productName: `${part.productName} (Demo)`,
-      })),
+      name,
+      components: bundle.components.map(part => ({ ...part, sku: educationSku(part.sku) })),
     };
   });
   const productIds = new Set(packages.flatMap(bundle => bundle.components.map(part => part.productId)));
   const products = data.products.filter(p => productIds.has(p.id)).map(p => ({
-    ...p, sku: `DEMO-SALES-${p.sku}`, name: `${p.name} (Demo)`, available: Math.max(p.available, p.reorder),
+    ...p, sku: educationSku(p.sku), available: Math.max(p.available, p.reorder),
   }));
   const [robotics, ledWall, lab] = packages;
   const purchases = [
@@ -298,7 +300,7 @@ export function buildDemoSupplement(data: DemoData): DemoData {
         paymentStatus: "PAID",
         paymentMethod,
         ...(paymentMethod === "Card" || paymentMethod === "Bank transfer"
-          ? { paymentReference: `DEMO-SALE-${number}` }
+          ? { paymentReference: `${paymentMethod === "Card" ? "CC" : "BT"}-${month.replace("-", "")}-${number}` }
           : {}),
         createdAt,
         approvedAt,

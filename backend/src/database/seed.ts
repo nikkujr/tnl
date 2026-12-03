@@ -62,13 +62,19 @@ export async function seedDefenseData(data: DemoData, mode: "fresh" | "reset" | 
     await c.beginTransaction();
     let appendActor: number | undefined;
     if (append) {
+      const previousTracking = "TNL-DEMO-SALES-";
       const [existing] = await c.execute<any[]>(
-        "SELECT o.tracking_number trackingNumber,c.email FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.tracking_number LIKE ?",
-        [demoSupplementTracking + "%"]);
+        `SELECT o.tracking_number trackingNumber,c.email FROM orders o JOIN customers c ON c.id=o.customer_id
+         WHERE o.tracking_number LIKE ? OR o.tracking_number LIKE ?`,
+        [demoSupplementTracking + "%", previousTracking + "%"]);
       if (existing.length) {
         const emails = new Map(data.customers.map(customer => [customer.id, customer.email]));
-        const expected = new Map(data.orders.map(order => [order.trackingNumber, emails.get(order.customerId)]));
-        if (existing.length !== expected.size || existing.some(row => expected.get(row.trackingNumber) !== row.email))
+        const expected = new Map(data.orders.map(order => [order.trackingNumber, emails.get(order.customerId)!]));
+        const previous = new Map([...expected].map(([trackingNumber, email]) => [
+          trackingNumber.replace(demoSupplementTracking, previousTracking), `demo.${email}`,
+        ]));
+        if (existing.length !== expected.size || ![expected, previous].some(batch =>
+          existing.every(row => batch.get(row.trackingNumber) === row.email)))
           throw new Error("The reserved demo order identifiers are already in use. No records were changed.");
         await c.commit();
         return { products: 0, packages: 0, customers: 0, orders: 0, alreadyPresent: true };
@@ -97,7 +103,8 @@ export async function seedDefenseData(data: DemoData, mode: "fresh" | "reset" | 
         const [existing] = append ? await c.execute<any[]>("SELECT id FROM categories WHERE name=?", [p.category]) : [[]];
         categoryIds.set(p.category, existing[0]?.id ?? await insert(c,
           "INSERT INTO categories(name,description,created_at) VALUES(?,?,?)",
-          [p.category, `Demo catalog: ${p.category.toLowerCase()}.`, catalogCreatedAt]));
+          [p.category, append ? `Products and accessories for ${p.category.toLowerCase()}.`
+            : `Demo catalog: ${p.category.toLowerCase()}.`, catalogCreatedAt]));
       }
       const inventory = data.inventory.find(i => i.productId === p.id)!;
       const productId = await insert(c,
@@ -105,7 +112,7 @@ export async function seedDefenseData(data: DemoData, mode: "fresh" | "reset" | 
         [categoryIds.get(p.category), p.name, p.sku, p.price, p.description, inventory.onHand, inventory.reserved, p.threshold, p.reorder, catalogCreatedAt, data.now]);
       productIds.set(p.id, productId);
       await insert(c, "INSERT INTO inventory_movements(product_id,actor_id,type,quantity,note,created_at) VALUES(?,?,'ADD',?,?,?)",
-        [productId, adminId, inventory.opening, "Opening warehouse balance and supplier receipts for the demonstration period.", new Date(data.start.getTime() - 14 * 86400000)]);
+        [productId, adminId, inventory.opening, "Opening warehouse balance and supplier receipts.", new Date(data.start.getTime() - 14 * 86400000)]);
     }
     const mapSale = (s: Sale): Sale => ({
       items: s.items.map(i => ({ ...i, productId: productIds.get(i.productId)! })),
@@ -171,7 +178,8 @@ export async function seedDefenseData(data: DemoData, mode: "fresh" | "reset" | 
         }
         if (o.employeeId) await orderEvent(id, adminId, "DELIVERY_ASSIGNED", `Assigned to ${data.users.find(u => u.id === o.employeeId)!.name}.`, o.approvedAt);
         if (o.deliveryStatus === "DELIVERED") {
-          const exception = "Defense sample: historical handover entered by the admin; no real recipient photo is represented.";
+          const exception = append ? "Office recorded the recipient handover. Delivery photo was unavailable."
+            : "Defense sample: historical handover entered by the admin; no real recipient photo is represented.";
           await insert(c, "INSERT INTO delivery_completions(order_id,recipient_name,actor_id,completed_at,exception_reason) VALUES(?,?,?,?,?)", [id, customer.name, adminId, o.deliveryChangedAt, exception]);
           await orderEvent(id, adminId, "DELIVERY_PROOF_EXCEPTION", exception, o.deliveryChangedAt!);
           await orderEvent(id, adminId, "DELIVERY_UPDATED", "Delivery advanced to DELIVERED.", o.deliveryChangedAt!);

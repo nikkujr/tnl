@@ -50,13 +50,13 @@ test("demo append preserves populated data, rolls back collisions and can be rep
         return Promise.all(tables.map(async sql => (await db.query(sql))[0]));
       };
       const before = await snapshot();
-      await db.execute("INSERT INTO products(category_id,name,sku,price) VALUES (?,'Conflicting SKU','DEMO-SALES-TNL-063',250)", [category.insertId]);
+      await db.execute("INSERT INTO products(category_id,name,sku,price) VALUES (?,'Conflicting SKU','TNL-EDU-063',250)", [category.insertId]);
       const data = buildDemoData();
       await assert.rejects(seedDefenseData(data, "append"), /Duplicate entry/);
       assert.deepEqual(await snapshot(), before);
-      const [remaining] = await db.query<any[]>("SELECT COUNT(*) total FROM products WHERE sku LIKE 'DEMO-SALES-%'");
+      const [remaining] = await db.query<any[]>("SELECT COUNT(*) total FROM products WHERE sku LIKE 'TNL-EDU-%'");
       assert.equal(remaining[0].total, 1);
-      await db.execute("DELETE FROM products WHERE sku='DEMO-SALES-TNL-063'");
+      await db.execute("DELETE FROM products WHERE sku='TNL-EDU-063'");
 
       const cli = fileURLToPath(new URL("../src/database/seed.ts", import.meta.url));
       const args = ["--import", "tsx", cli, "--append"];
@@ -82,7 +82,7 @@ test("demo append preserves populated data, rolls back collisions and can be rep
         total: 36, months: 12, buyers: 12, methods: 4, invalidReferences: 0, invalidCashFields: 0,
       });
       const [stock] = await db.query<any[]>(
-        "SELECT p.sku,p.stock_on_hand,SUM(CASE m.type WHEN 'ADD' THEN m.quantity WHEN 'DEDUCT' THEN -m.quantity ELSE 0 END) ledger FROM products p JOIN inventory_movements m ON m.product_id=p.id WHERE p.sku LIKE 'DEMO-SALES-%' GROUP BY p.id");
+        "SELECT p.sku,p.stock_on_hand,SUM(CASE m.type WHEN 'ADD' THEN m.quantity WHEN 'DEDUCT' THEN -m.quantity ELSE 0 END) ledger FROM products p JOIN inventory_movements m ON m.product_id=p.id WHERE p.sku LIKE 'TNL-EDU-%' GROUP BY p.id");
       assert.equal(stock.length, 9);
       for (const p of stock) assert.equal(Number(p.ledger), p.stock_on_hand);
       const connection = await db.getConnection();
@@ -93,8 +93,26 @@ test("demo append preserves populated data, rolls back collisions and can be rep
         assert.equal(report.packages.length, 3);
         assert.equal(report.trend.length, 12);
       } finally { connection.release(); }
+      const [orderNotes] = await db.execute(
+        "SELECT d.exception_reason,e.message FROM orders o JOIN delivery_completions d ON d.order_id=o.id JOIN order_events e ON e.order_id=o.id WHERE o.tracking_number LIKE ?",
+        [demoSupplementTracking + "%"]);
+      assert.doesNotMatch(JSON.stringify(orderNotes), /demo|defense sample/i);
+      const [catalogNotes] = await db.query(
+        "SELECT c.description,m.note FROM products p JOIN categories c ON c.id=p.category_id JOIN inventory_movements m ON m.product_id=p.id WHERE p.sku LIKE 'TNL-EDU-%' AND m.type='ADD'");
+      assert.doesNotMatch(JSON.stringify(catalogNotes), /demo|defense sample/i);
       const nextMonth = new Date(data.now.getTime() + 32 * 86400000);
       assert.equal((await seedDefenseData(buildDemoData(nextMonth), "append")).alreadyPresent, true);
+
+      // Recreate the identifiers used by the prior release and verify it is still a no-op.
+      await db.execute(
+        "UPDATE customers SET email=CONCAT('demo.',email) WHERE id IN (SELECT customer_id FROM orders WHERE tracking_number LIKE ?)",
+        [demoSupplementTracking + "%"]);
+      await db.execute(
+        "UPDATE orders SET tracking_number=CONCAT('TNL-DEMO-SALES-',SUBSTRING(tracking_number,?)) WHERE tracking_number LIKE ?",
+        [demoSupplementTracking.length + 1, demoSupplementTracking + "%"]);
+      assert.deepEqual(await seedDefenseData(buildDemoData(nextMonth), "append"), {
+        products: 0, packages: 0, customers: 0, orders: 0, alreadyPresent: true,
+      });
     } finally { await db.end(); }
   } finally {
     await admin.query(`DROP DATABASE IF EXISTS \`${schema}\``);

@@ -24,14 +24,14 @@ npm run db:seed
 
 ### Add to an existing demo database
 
-Use a migrated demo database. The append command adds three packages labeled
-**(Demo Sales)** with nine dedicated component products, 12 fictional Philippine
-customers, and 36 delivered and paid orders across the previous 12 complete
-Manila months. Orders vary in frequency, quantities, payment method, and delivery
-timing. The new orders use `TNL-DEMO-SALES-` tracking numbers. They can coexist
-with the earlier `TNL-DEMO-EXTRA-` batch. The command preserves existing records,
-inventory balances, accounts, and automation settings. Repeating the same append
-adds zero orders.
+Use a migrated demo database. The append command adds three education packages,
+nine dedicated component products, 12 fictional Philippine customers, and 36
+delivered and paid orders across the previous 12 complete Manila months. Orders
+vary in frequency, quantities, payment method, and delivery timing. The new orders
+use `TNL-SO-` tracking numbers and can coexist with the earlier `TNL-DEMO-EXTRA-`
+batch. The command preserves existing records, inventory balances, accounts, and
+automation settings. Repeating a completed append adds zero orders, including
+when the 12-customer batch was loaded under the previous `TNL-DEMO-SALES-` prefix.
 
 ```sh
 npm run db:seed:append -- --check
