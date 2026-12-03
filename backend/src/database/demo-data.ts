@@ -3,7 +3,7 @@ import { requirements, totalCents, type Sale } from "../features/orders/sales.js
 const DAY = 86400000;
 const MANILA_OFFSET = 8 * 3600000;
 export const demoPassword = "TnlDemo123!";
-export const demoSupplementTracking = "TNL-DEMO-EXTRA-";
+export const demoSupplementTracking = "TNL-DEMO-SALES-";
 export const businessDate = (date: Date) => new Date(date.getTime() + MANILA_OFFSET).toISOString().slice(0, 10);
 
 // Illustrative PHP prices and fictional contacts, not a supplier price list or real customer records.
@@ -103,6 +103,7 @@ export interface DemoOrder {
   deliveryStatus: "PREPARING" | "DISPATCHED" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | null;
   paymentStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID";
   paymentMethod: string;
+  paymentReference?: string;
   createdAt: Date;
   approvedAt: Date | null;
   deliveryChangedAt: Date | null;
@@ -230,45 +231,82 @@ function demoInventory(products: { id: number; available: number }[], orders: De
 
 export function buildDemoSupplement(data: DemoData): DemoData {
   const periods = data.periods.slice(0, -1);
-  const customer = {
-    ...data.customers[0]!,
-    name: "TNL Demo Sample Buyer",
-    email: "tnl-panel-history@example.test",
-    phone: "09175550998",
+  const names = [
+    "Adrian Mercado", "Althea Ramos", "Carmina Dizon", "Elena Bautista",
+    "Francis Alonzo", "Jessa Villanueva", "Joel Salcedo", "Lianne Navarro",
+    "Mariel Abad", "Noel Panganiban", "Rina Santos", "Teresa Velasco",
+  ];
+  const customers = names.map((name, i) => ({
+    ...data.customers[i]!,
+    name,
+    email: `demo.${name.toLowerCase().replace(" ", ".")}@example.test`,
+    phone: `091755509${String(60 + i)}`,
+    createdAt: new Date(data.start.getTime() - (12 + i * 3) * DAY),
     agentId: null,
     optedIn: false,
-  };
-  const packages = data.packages.slice(6).map(bundle => ({
-    ...bundle,
-    name: `${bundle.name} (Demo)`,
-    components: bundle.components.map(part => ({ ...part, sku: `DEMO-${part.sku}` })),
   }));
+  // Keep these catalog keys distinct from the original single-buyer demo batch.
+  const packages = [7, 8, 9].map(packageId => {
+    const bundle = data.packages.find(item => item.packageId === packageId)!;
+    return {
+      ...bundle,
+      name: `${bundle.name} (Demo Sales)`,
+      components: bundle.components.map(part => ({
+        ...part, sku: `DEMO-SALES-${part.sku}`, productName: `${part.productName} (Demo)`,
+      })),
+    };
+  });
   const productIds = new Set(packages.flatMap(bundle => bundle.components.map(part => part.productId)));
   const products = data.products.filter(p => productIds.has(p.id)).map(p => ({
-    ...p, sku: `DEMO-${p.sku}`, available: Math.max(p.available, p.reorder),
+    ...p, sku: `DEMO-SALES-${p.sku}`, name: `${p.name} (Demo)`, available: Math.max(p.available, p.reorder),
   }));
-  const orders: DemoOrder[] = periods.flatMap((month, monthIndex) => packages.map((bundle, bundleIndex) => {
-    const id = monthIndex * packages.length + bundleIndex + 1;
-    const createdAt = new Date(`${month}-10T09:00:00+08:00`);
-    const approvedAt = new Date(createdAt.getTime() + 4 * 3600000);
-    const completedAt = new Date(createdAt.getTime() + (bundleIndex + 2) * DAY);
-    return {
-      id,
-      customerId: customer.id,
-      agentId: null,
-      employeeId: null,
-      trackingNumber: demoSupplementTracking + String(id).padStart(4, "0"),
-      sale: { items: [], packages: [{ ...bundle, quantity: 1 }] },
-      orderStatus: "COMPLETED",
-      deliveryStatus: "DELIVERED",
-      paymentStatus: "PAID",
-      paymentMethod: "Cash",
-      createdAt,
-      approvedAt,
-      deliveryChangedAt: completedAt,
-      saleCompletedAt: completedAt,
-      updatedAt: completedAt,
-    };
-  }));
-  return { ...data, users: [], customers: [customer], products, packages, orders, inventory: demoInventory(products, orders), periods, targets: [] };
+  const [robotics, ledWall, lab] = packages;
+  const purchases = [
+    { bundle: robotics!, quantity: 1, paymentMethod: "Cash" },
+    { bundle: lab!, quantity: 2, paymentMethod: "Bank transfer" },
+    { bundle: robotics!, quantity: 3, paymentMethod: "Card" },
+    { bundle: ledWall!, quantity: 1, paymentMethod: "Bank transfer" },
+    { bundle: lab!, quantity: 1, paymentMethod: "Cash on delivery" },
+    { bundle: robotics!, quantity: 2, paymentMethod: "Bank transfer" },
+    { bundle: lab!, quantity: 3, paymentMethod: "Card" },
+    { bundle: ledWall!, quantity: 1, paymentMethod: "Bank transfer" },
+  ];
+  const ordersPerMonth = [2, 3, 3, 2, 4, 4, 4, 3, 2, 3, 3, 3];
+  const orders: DemoOrder[] = [];
+  for (const [monthIndex, month] of periods.entries()) {
+    const count = ordersPerMonth[Number(month.slice(5)) - 1]!;
+    for (let i = 0; i < count; i++) {
+      const index = orders.length;
+      const id = index + 1;
+      const { bundle, quantity, paymentMethod } = purchases[index % purchases.length]!;
+      const customer = customers[index % 5 === 0 ? 0 : index % customers.length]!;
+      const day = String([4, 10, 16, 21][i]! + monthIndex % 3).padStart(2, "0");
+      const time = ["09:20", "11:45", "14:10", "16:30"][index % 4]!;
+      const createdAt = new Date(`${month}-${day}T${time}:00+08:00`);
+      const approvedAt = new Date(createdAt.getTime() + 4 * 3600000);
+      const completedAt = new Date(createdAt.getTime() + (2 + index % 3) * DAY);
+      const number = String(id).padStart(4, "0");
+      orders.push({
+        id,
+        customerId: customer.id,
+        agentId: null,
+        employeeId: null,
+        trackingNumber: demoSupplementTracking + number,
+        sale: { items: [], packages: [{ ...bundle, quantity }] },
+        orderStatus: "COMPLETED",
+        deliveryStatus: "DELIVERED",
+        paymentStatus: "PAID",
+        paymentMethod,
+        ...(paymentMethod === "Card" || paymentMethod === "Bank transfer"
+          ? { paymentReference: `DEMO-SALE-${number}` }
+          : {}),
+        createdAt,
+        approvedAt,
+        deliveryChangedAt: completedAt,
+        saleCompletedAt: completedAt,
+        updatedAt: completedAt,
+      });
+    }
+  }
+  return { ...data, users: [], customers, products, packages, orders, inventory: demoInventory(products, orders), periods, targets: [] };
 }

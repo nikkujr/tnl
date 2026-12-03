@@ -69,22 +69,30 @@ test("defense data respects business states, stock, ownership and Manila date bo
   }
 });
 
-test("demo supplement adds each new package to 12 complete Manila months", () => {
+test("demo supplement has repeat buyers, varied purchases and 12 complete Manila months", () => {
   const baseline = buildDemoData(new Date("2026-12-01T00:00:00+08:00"));
-  const data = buildDemoSupplement(baseline);
+  const data = buildDemoSupplement({ ...baseline, packages: [...baseline.packages].reverse() });
   assert.equal(data.packages.length, 3);
   assert.equal(data.products.length, 9);
   assert.equal(data.orders.length, 36);
-  assert.equal(data.customers.length, 1);
-  assert.equal(data.customers[0]!.optedIn, false);
+  assert.equal(data.customers.length, 12);
+  assert.equal(new Set(data.customers.map(customer => customer.name)).size, 12);
+  assert(data.customers.every(customer => !customer.optedIn && customer.email.endsWith("@example.test")));
   assert.equal(data.users.length, 0);
   assert.deepEqual(data.periods, baseline.periods.slice(0, -1));
   assert.equal(new Set(data.orders.map(o => o.trackingNumber)).size, 36);
-  for (const month of data.periods) {
+  const monthlyCounts = data.periods.map(month => {
     const sales = data.orders.filter(o => businessDate(o.createdAt).startsWith(month));
-    assert.deepEqual(sales.map(o => o.sale.packages[0]!.packageId), data.packages.map(p => p.packageId));
+    assert(sales.length > 0);
     assert(sales.every(o => o.saleCompletedAt && businessDate(o.saleCompletedAt).startsWith(month)));
-  }
+    return sales.length;
+  });
+  assert(new Set(monthlyCounts).size > 1);
+  assert.equal(new Set(data.orders.map(o => o.customerId)).size, 12);
+  assert.equal(new Set(data.orders.map(o => o.paymentMethod)).size, 4);
+  assert(data.orders.some(o => o.sale.packages[0]!.quantity > 1));
+  assert.deepEqual([...new Set(data.orders.map(o => o.sale.packages[0]!.packageId))].sort(), data.packages.map(p => p.packageId));
+  assert(data.orders.every(o => Boolean(o.paymentReference) === ["Bank transfer", "Card"].includes(o.paymentMethod)));
   assert(data.orders.every(o => o.trackingNumber.startsWith(demoSupplementTracking) && o.agentId === null));
   assert(data.products.every(p => p.sku.startsWith("DEMO-") && p.available > p.threshold));
   assert(data.inventory.every(item => item.opening - item.sold === item.onHand && item.reserved === 0));
@@ -106,6 +114,6 @@ test("seed CLI refuses unconfirmed resets and production before connecting", () 
   assert.match(preview.stdout, /528 orders/);
   const appendPreview = spawnSync(process.execPath, ["--import", "tsx", path, "--append", "--check"], { env, encoding: "utf8" });
   assert.equal(appendPreview.status, 0, appendPreview.stderr);
-  assert.match(appendPreview.stdout, /9 products, 3 packages, 1 customer, 36 orders/);
+  assert.match(appendPreview.stdout, /9 products, 3 packages, 12 customers, 36 orders/);
 });
 

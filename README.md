@@ -43,8 +43,8 @@ Dates follow the day you run it using the Manila business calendar.
 - Password for every demo account: `TnlDemo123!`
 
 `db:seed` refuses existing application data. Use `npm run db:seed:append`
-to add the three demo packages and 36 historical demo orders to a populated demo
-database. Preview with `npm run db:seed:append -- --check`.
+to add three demo packages, 12 fictional customers, and 36 historical demo orders
+to a populated demo database. Preview with `npm run db:seed:append -- --check`.
 
 To replace application data with the full defense
 dataset, stop the API and worker and run from `backend/`:

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { PoolConnection, ResultSetHeader } from "mysql2/promise";
 import { config } from "../config.js";
 import { cents, packageCommission, pesos } from "../shared/money.js";
-import { requirements, saveSale, totalCents, type Sale } from "../features/orders/sales.js";
+import { cashPayment, requirements, saveSale, totalCents, type Sale } from "../features/orders/sales.js";
 import { db } from "./connection.js";
 import { buildDemoData, buildDemoSupplement, businessDate, demoPassword, demoSupplementTracking, type DemoData } from "./demo-data.js";
 import { migrate } from "./migrate.js";
@@ -63,10 +63,12 @@ export async function seedDefenseData(data: DemoData, mode: "fresh" | "reset" | 
     let appendActor: number | undefined;
     if (append) {
       const [existing] = await c.execute<any[]>(
-        "SELECT COUNT(*) total,SUM(c.email=?) owned FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.tracking_number LIKE ?",
-        [data.customers[0]!.email, demoSupplementTracking + "%"]);
-      if (Number(existing[0].total) > 0) {
-        if (Number(existing[0].total) !== data.orders.length || Number(existing[0].owned) !== data.orders.length)
+        "SELECT o.tracking_number trackingNumber,c.email FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.tracking_number LIKE ?",
+        [demoSupplementTracking + "%"]);
+      if (existing.length) {
+        const emails = new Map(data.customers.map(customer => [customer.id, customer.email]));
+        const expected = new Map(data.orders.map(order => [order.trackingNumber, emails.get(order.customerId)]));
+        if (existing.length !== expected.size || existing.some(row => expected.get(row.trackingNumber) !== row.email))
           throw new Error("The reserved demo order identifiers are already in use. No records were changed.");
         await c.commit();
         return { products: 0, packages: 0, customers: 0, orders: 0, alreadyPresent: true };
@@ -129,10 +131,17 @@ export async function seedDefenseData(data: DemoData, mode: "fresh" | "reset" | 
       const customer = data.customers[o.customerId - 1]!;
       const s = mapSale(o.sale), total = totalCents(s);
       const cashReceived = o.paymentMethod !== "Cash" ? null : o.paymentStatus === "UNPAID" ? 0 : o.paymentStatus === "PARTIALLY_PAID" ? pesos(Math.floor(total / 2)) : Math.ceil(pesos(total) / 100) * 100;
+      const payment = append
+        ? cashPayment(total, o.paymentMethod, cashReceived, o.paymentStatus, pesos(total))
+        : {
+            cashReceived,
+            cashChange: cashReceived === null ? null : pesos(Math.max(0, cents(cashReceived) - total)),
+            amountPaid: null,
+          };
       const id = await insert(c,
-        `INSERT INTO orders(tracking_number,customer_id,agent_id,delivery_employee_id,delivery_assignment_version,destination_latitude,destination_longitude,delivery_address,payment_method,payment_status,cash_received,cash_change,order_status,delivery_status,origin,sales_version,approved_at,delivery_changed_at,sale_completed_at,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'LIVE','PACKAGE',?,?,?,?,?)`,
-        [o.trackingNumber, customerIds.get(o.customerId), o.agentId ? userIds.get(o.agentId) : null, o.employeeId ? userIds.get(o.employeeId) : null, o.employeeId ? 1 : 0, o.approvedAt ? customer.latitude : null, o.approvedAt ? customer.longitude : null, customer.address, o.paymentMethod, o.paymentStatus, cashReceived, cashReceived === null ? null : pesos(Math.max(0, cents(cashReceived) - total)), o.orderStatus, o.deliveryStatus, o.approvedAt, o.deliveryChangedAt, o.saleCompletedAt, o.createdAt, o.updatedAt]);
+        `INSERT INTO orders(tracking_number,customer_id,agent_id,delivery_employee_id,delivery_assignment_version,destination_latitude,destination_longitude,delivery_address,payment_method,payment_status,cash_received,cash_change,amount_paid,payment_reference,order_status,delivery_status,origin,sales_version,approved_at,delivery_changed_at,sale_completed_at,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'LIVE','PACKAGE',?,?,?,?,?)`,
+        [o.trackingNumber, customerIds.get(o.customerId), o.agentId ? userIds.get(o.agentId) : null, o.employeeId ? userIds.get(o.employeeId) : null, o.employeeId ? 1 : 0, o.approvedAt ? customer.latitude : null, o.approvedAt ? customer.longitude : null, customer.address, o.paymentMethod, o.paymentStatus, payment.cashReceived, payment.cashChange, payment.amountPaid, o.paymentReference ?? null, o.orderStatus, o.deliveryStatus, o.approvedAt, o.deliveryChangedAt, o.saleCompletedAt, o.createdAt, o.updatedAt]);
       orderIds.set(o.id, id);
       // Regional promises use the sample customer address and actual milestone dates.
       const remoteDays = customer.remoteDays;
