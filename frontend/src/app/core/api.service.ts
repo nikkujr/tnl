@@ -341,6 +341,9 @@ export class ApiService {
   logout(): Observable<unknown> {
     return this.http.post(`${this.baseUrl}/auth/logout`, {});
   }
+  signOut(): Observable<void> {
+    return this.http.post<void>(`${this.baseUrl}/auth/sign-out`, {});
+  }
 
   getCustomers(
     options: { search?: string; page?: number; limit?: number; agentId?: number } = {},

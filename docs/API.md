@@ -31,6 +31,10 @@ Delivery employees use this same login with role DELIVERY. `POST /auth/logout` i
 
 The shared sign-in form uses `POST /auth/sign-in` with `{email,password}`. It returns `{data:{token,user}}` for an active staff account or an active, verified customer account. The returned role determines the destination. Credentials matching both account types return 409 and require a different account password.
 
+Admin and Agent browser sign-out uses authenticated `POST /auth/sign-out`.
+It records the sign-out and returns 204. The browser clears its local session.
+`POST /auth/logout` provides account-wide session revocation.
+
 ## My account
 
 Account endpoints accept active Admin/Agent/Delivery sessions or verified Customer sessions and always derive identity from the authenticated account. No submitted user/customer ID selects a profile.
@@ -49,6 +53,22 @@ The Admin Overview uses `period=annual&month=YYYY-MM` for the 12 months ending w
 
 Returns the role-scoped order counts, recognized paid revenue, total customers,
 product count, and low-stock count.
+
+### `GET /audit-log`
+
+Admin only. Returns the latest 100 staff activity entries, newest first, in
+`data`. Each entry has `id`, `actorId`, `actorName`, `actorRole`, `area`,
+`action`, `recordId`, and `occurredAt`. Identifiers are strings and
+`occurredAt` is an ISO UTC timestamp. `area` is `SESSION`, `ORDER`, or
+`INVENTORY`. Session entries have a null `recordId`. Other entries identify the
+order or product. Responses use `Cache-Control: no-store`.
+
+Run `npm run db:migrate` from `backend` before starting this release.
+Successful staff sign-ins and sign-outs are recorded from this release forward.
+Order and inventory entries come from their existing staff-attributed history.
+Deleting an order under the existing deletion rules removes its history from
+this feed. The feed exposes action codes and record identifiers without order
+notes, request contents, or credentials.
 
 ## Reports
 

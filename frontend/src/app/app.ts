@@ -166,7 +166,7 @@ export class App implements OnInit, OnDestroy {
             label: 'Reports',
             items: ['Daily reports', 'Monthly reports', 'Overall reports', 'Performance'],
           },
-          { label: 'Administration', items: ['Automations', 'Imports', 'Agents', 'Delivery employees'] },
+          { label: 'Administration', items: ['Automations', 'Imports', 'Agents', 'Delivery employees', 'Audit log'] },
         ]
       : this.session()?.role === 'DELIVERY' ? [{label:'Delivery',items:['My deliveries']}] : [
           { label: 'Workspace', items: ['Overview'] },
@@ -222,13 +222,13 @@ export class App implements OnInit, OnDestroy {
     this.accountLink.set((path === '' || path === 'portal') && (params.has('verify') || params.has('reset')));
   }
 
-  logout(): void {
+  logout(userInitiated = false): void {
     this.accountMenuOpen.set(false);
     this.mobileNavOpen.set(false);
     this.notificationPanelOpen.set(false);
     if (this.notificationRefreshTimer) clearInterval(this.notificationRefreshTimer);
     this.notificationRefreshTimer = null;
-    this.sessionService.logout();
+    this.sessionService.logout(userInitiated);
     this.customers.set([]);
     this.products.set([]);
     this.router.navigateByUrl('/');
@@ -287,6 +287,7 @@ export class App implements OnInit, OnDestroy {
       'Overall reports': 'reports/overall',
       'My deliveries': 'delivery',
       'Delivery employees': 'delivery-employees',
+      'Audit log': 'audit-log',
     };
     return paths[item] ?? item.toLowerCase();
   }
@@ -521,6 +522,7 @@ export class App implements OnInit, OnDestroy {
           Packages: 'products',
           Requests: 'orders',
           Automations: 'dashboard',
+          'Audit log': 'orders',
           Orders: 'orders',
           Customers: 'customers',
           Categories: 'categories',

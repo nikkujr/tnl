@@ -2,6 +2,13 @@ import { readFile } from "node:fs/promises";
 import { db } from "./connection.js";
 
 export async function upgrade() {
+  for (const table of ["order_events", "inventory_movements"]) {
+    const [indexes] = await db.query<any[]>(
+      "SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=? AND index_name='idx_recent_activity'",
+      [table],
+    );
+    if (!indexes.length) await db.query(`ALTER TABLE ${table} ADD INDEX idx_recent_activity (created_at, id)`);
+  }
   const [agentColumn] = await db.query<any[]>("SELECT IS_NULLABLE nullable FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='orders' AND column_name='agent_id'");
   if (agentColumn[0]?.nullable === "NO") await db.query("ALTER TABLE orders MODIFY agent_id BIGINT UNSIGNED NULL");
   // Existing records are deliberately legacy; new sales explicitly opt into PACKAGE.

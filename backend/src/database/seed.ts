@@ -20,7 +20,7 @@ const resetTables = [
   "customer_auth_tokens", "customer_accounts", "customer_order_requests", "order_followups", "order_reviews",
   "import_rows", "commissions", "delivery_events", "inventory_movements", "order_events",
   "order_items", "order_packages", "orders", "import_batches", "leads", "customers",
-  "package_items", "packages", "products", "categories", "campaigns", "users",
+  "package_items", "packages", "products", "categories", "campaigns", "staff_session_events", "users",
 ] as const;
 
 async function insert(c: PoolConnection, sql: string, values: any[]) {

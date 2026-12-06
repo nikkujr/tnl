@@ -10,6 +10,11 @@ export const routes: Routes = [
   { path: 'dispatch', data: {admin:true}, canMatch: [roleGuard(['ADMIN'])], loadComponent: () => import('./features/delivery/delivery.page').then(m => m.DeliveryPage) },
   { path: 'delivery-employees', canMatch: [roleGuard(['ADMIN'])], loadComponent: () => import('./features/delivery/employees.page').then(m => m.DeliveryEmployeesPage) },
   {
+    path: 'audit-log',
+    canMatch: [roleGuard(['ADMIN'])],
+    loadComponent: () => import('./features/audit-log/audit-log.page').then((m) => m.AuditLogPage),
+  },
+  {
     path: 'account',
     canMatch: [roleGuard(['ADMIN', 'AGENT', 'CUSTOMER', 'DELIVERY'])],
     loadComponent: () => import('./features/account/account.page').then((m) => m.AccountPage),

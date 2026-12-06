@@ -551,6 +551,49 @@ test(
           await call("/account", "GET", undefined, adminLogin.token);
         },
       );
+      await t.test("audit log records staff sessions and shows activity only to admins", async () => {
+        await db.execute(
+          "INSERT INTO users(id,email,password_hash,full_name,role) VALUES(4,'audit-agent@example.test',?,'Audit Agent','AGENT')",
+          [hash],
+        );
+        const credentials = { email: "audit-agent@example.test", password: original };
+        await call("/auth/sign-in", "POST", { ...credentials, password: "Wrong-pass-123!" }, "", 401);
+        const signedIn = await call("/auth/sign-in", "POST", credentials);
+        await call("/audit-log", "GET", undefined, signedIn.token, 403);
+        await call("/audit-log", "GET", undefined, customer(41, 11), 403);
+        await call("/audit-log", "GET", undefined, "", 401);
+        await call("/auth/sign-out", "POST", undefined, customer(41, 11), 403);
+        const signOut = await fetch(base + "/auth/sign-out", {
+          method: "POST", headers: { authorization: `Bearer ${signedIn.token}` },
+        });
+        assert.equal(signOut.status, 204);
+        await call("/account", "GET", undefined, signedIn.token);
+        await call("/auth/logout", "POST", undefined, signedIn.token);
+        await call("/account", "GET", undefined, signedIn.token, 401);
+        await call("/auth/login", "POST", credentials);
+
+        await db.query("INSERT INTO order_events(order_id,actor_id,type,message) VALUES(1,4,'CREATED','Private order note')");
+        await db.query("INSERT INTO categories(id,name) VALUES(901,'Audit test category')");
+        await db.query("INSERT INTO products(id,category_id,name,sku,price) VALUES(901,901,'Audit test product','AUDIT-901',100)");
+        await db.query("INSERT INTO inventory_movements(product_id,actor_id,type,quantity,note) VALUES(901,4,'ADD',2,'Private stock note')");
+        const [admins] = await db.query("SELECT token_version version FROM users WHERE id=1");
+        const response = await fetch(base + "/audit-log", {
+          headers: { authorization: `Bearer ${staff(1, "ADMIN", admins[0].version)}` },
+        });
+        const { data: entries } = await response.json();
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get("cache-control"), "no-store");
+        const rows = entries.filter((entry: any) => entry.actorId === "4");
+        assert.equal(rows.length, 6);
+        assert(rows.every((entry: any) => entry.actorName === "Audit Agent" && entry.actorRole === "AGENT"));
+        assert.deepEqual(rows.filter((entry: any) => entry.area === "SESSION").map((entry: any) => [entry.action, entry.recordId]), [
+          ["SIGNED_IN", null], ["SIGNED_OUT", null], ["SIGNED_OUT", null], ["SIGNED_IN", null],
+        ]);
+        assert(rows.some((entry: any) => entry.area === "ORDER" && entry.action === "CREATED" && entry.recordId === "1"));
+        assert(rows.some((entry: any) => entry.area === "INVENTORY" && entry.action === "ADD" && entry.recordId === "901"));
+        assert.doesNotMatch(JSON.stringify(rows), /Private .* note|audit-agent@example\.test/);
+        assert.deepEqual(entries.map((entry: any) => entry.occurredAt), entries.map((entry: any) => entry.occurredAt).sort().reverse());
+      });
     } finally {
       if (server)
         await new Promise<void>((resolve) => server.close(() => resolve()));

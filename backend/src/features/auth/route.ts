@@ -2,12 +2,13 @@ import bcrypt from "bcryptjs";
 import { Router } from "express";
 import { z } from "zod";
 import { db } from "../../database/connection.js";
-import { signToken, authenticate } from "../../shared/auth.js";
+import { signToken, authenticate, authorize } from "../../shared/auth.js";
 import { HttpError, validate } from "../../shared/http.js";
 import { transaction } from "../../shared/transaction.js";
 import { stopEmployeeLocations } from "../delivery/service.js";
 import { dummyLoginHash, findCustomerLogin, signCustomer } from "../customer-auth/session.js";
 import { rateLimit } from "../../shared/rate-limit.js";
+import { recordStaffSession } from "../audit-log/session-events.js";
 
 const router = Router();
 const schema = z.object({
@@ -24,7 +25,7 @@ async function findStaffLogin(email: string) {
   return rows[0];
 }
 
-function staffSession(record: any) {
+async function staffSession(record: any) {
   const user = {
     id: record.id,
     email: record.email,
@@ -32,7 +33,9 @@ function staffSession(record: any) {
     role: record.role,
     tokenVersion: Number(record.tokenVersion),
   };
-  return { token: signToken(user), user };
+  const token = signToken(user);
+  await recordStaffSession(db, user, "SIGNED_IN");
+  return { token, user };
 }
 
 router.post("/login", validate(schema), async (req, res, next) => {
@@ -43,7 +46,7 @@ router.post("/login", validate(schema), async (req, res, next) => {
       !(await bcrypt.compare(req.body.password, record.password_hash))
     )
       throw new HttpError(401, "Invalid email or password");
-    res.json({ data: staffSession(record) });
+    res.json({ data: await staffSession(record) });
   } catch (error) {
     next(error);
   }
@@ -62,7 +65,7 @@ router.post("/sign-in", rateLimit(), validate(schema.extend({
     if (staff && staffValid) {
       if (customer && customerValid)
         throw new HttpError(409, "These credentials match two accounts. Reset your customer password or contact staff for help.");
-      res.json({ data: staffSession(staff) });
+      res.json({ data: await staffSession(staff) });
     } else if (customer && customerValid) {
       const { password_hash, ...identity } = customer;
       const user = { ...identity, role: "CUSTOMER" as const };
@@ -71,6 +74,11 @@ router.post("/sign-in", rateLimit(), validate(schema.extend({
       throw new HttpError(401, "Invalid email or password");
     }
   } catch (error) { next(error); }
+});
+
+router.post("/sign-out", authenticate, authorize("ADMIN", "AGENT"), rateLimit(), async (req, res) => {
+  await recordStaffSession(db, req.user!, "SIGNED_OUT");
+  res.sendStatus(204);
 });
 
 router.post("/logout", authenticate, async (req, res) => {
@@ -86,6 +94,7 @@ router.post("/logout", authenticate, async (req, res) => {
       );
       if (req.user!.role === "DELIVERY")
         await stopEmployeeLocations(c, req.user!.id);
+      await recordStaffSession(c, req.user!, "SIGNED_OUT");
     }
   });
   res.json({ data: { loggedOut: true } });

@@ -23,6 +23,16 @@ CREATE TABLE IF NOT EXISTS customers (
   CONSTRAINT fk_customer_agent FOREIGN KEY (assigned_agent_id) REFERENCES users(id)
 );
 
+CREATE TABLE IF NOT EXISTS staff_session_events (
+  id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  actor_id BIGINT UNSIGNED NOT NULL,
+  actor_name VARCHAR(160) NOT NULL,
+  actor_role ENUM('ADMIN', 'AGENT', 'DELIVERY') NOT NULL,
+  action ENUM('SIGNED_IN', 'SIGNED_OUT') NOT NULL,
+  created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  INDEX idx_staff_session_events_recent (created_at, id)
+);
+
 CREATE TABLE IF NOT EXISTS import_batches (
   id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   file_name VARCHAR(255) NOT NULL,

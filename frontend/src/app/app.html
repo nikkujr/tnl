@@ -158,7 +158,7 @@
           <span class="eyebrow">{{ session()!.role }} workspace</span>
           <h1>
             {{
-              routedPath().startsWith('delivery') ? 'Delivery workspace' : routedPath() === 'dispatch' ? 'Dispatch' : routedPath() === 'account'
+              routedPath() === 'audit-log' ? 'Audit log' : routedPath().startsWith('delivery') ? 'Delivery workspace' : routedPath() === 'dispatch' ? 'Dispatch' : routedPath() === 'account'
                 ? 'My account'
                 : routedPath().startsWith('reports/')
                   ? routedPath() === 'reports/monthly'
@@ -337,7 +337,7 @@
                 <button type="button" (click)="openMyAccount()">
                   <app-icon name="account" />My account
                 </button>
-                <button type="button" (click)="logout()"><app-icon name="logout" />Sign out</button>
+                <button type="button" (click)="logout(true)"><app-icon name="logout" />Sign out</button>
               </section>
             }
           </div>
