@@ -33,6 +33,18 @@ CREATE TABLE IF NOT EXISTS staff_session_events (
   INDEX idx_staff_session_events_recent (created_at, id)
 );
 
+CREATE TABLE IF NOT EXISTS user_activity_events (
+  id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  actor_id BIGINT UNSIGNED NOT NULL,
+  actor_name VARCHAR(160) NOT NULL,
+  actor_role ENUM('ADMIN', 'AGENT', 'DELIVERY', 'CUSTOMER') NOT NULL,
+  action VARCHAR(32) NOT NULL,
+  request_route VARCHAR(255) NULL,
+  status_code SMALLINT UNSIGNED NULL,
+  created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  INDEX idx_user_activity_events_recent (created_at, id)
+);
+
 CREATE TABLE IF NOT EXISTS import_batches (
   id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   file_name VARCHAR(255) NOT NULL,

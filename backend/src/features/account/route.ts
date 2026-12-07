@@ -1,14 +1,11 @@
 import { addressPartsSchema, formatAddress, formatName, namePartsSchema, storedParts } from "../../shared/contact-fields.js";
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
-import { Router, type Request, type RequestHandler } from "express";
+import { Router, type Request } from "express";
 import { z } from "zod";
 import type { PoolConnection } from "mysql2/promise";
-import { authenticate, signToken } from "../../shared/auth.js";
-import {
-  authenticateCustomer,
-  signCustomer,
-} from "../customer-auth/session.js";
+import { signToken } from "../../shared/auth.js";
+import { authenticateSession } from "../../shared/authenticate-session.js";
+import { signCustomer } from "../customer-auth/session.js";
 import { HttpError, validate } from "../../shared/http.js";
 import { normalizePhPhone } from "../../shared/phone.js";
 import { transaction } from "../../shared/transaction.js";
@@ -17,16 +14,7 @@ import { newPassword } from "../../shared/password.js";
 import { stopEmployeeLocations } from "../delivery/service.js";
 
 const router = Router();
-const authenticateAccount: RequestHandler = (req, res, next) => {
-  // Decoding only selects a validator. Each validator checks the signature, role,
-  // account activity, and current session version before granting access.
-  const token = req.headers.authorization?.replace(/^Bearer\s+/i, "");
-  const claims = token ? jwt.decode(token) : null;
-  return typeof claims === "object" && claims?.role === "CUSTOMER"
-    ? authenticateCustomer(req, res, next)
-    : authenticate(req, res, next);
-};
-router.use(authenticateAccount);
+router.use(authenticateSession);
 const validateBody = (body: z.ZodType) =>
   validate(z.object({ body, query: z.any(), params: z.any() }));
 const phone = z

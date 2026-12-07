@@ -10,9 +10,11 @@ interface AuditEntry {
   actorId: string;
   actorName: string;
   actorRole: Role;
-  area: 'SESSION' | 'ORDER' | 'INVENTORY';
+  area: 'SESSION' | 'ORDER' | 'INVENTORY' | 'REQUEST';
   action: string;
   recordId: string | null;
+  route: string | null;
+  statusCode: number | null;
   occurredAt: string;
 }
 
@@ -25,24 +27,25 @@ interface AuditEntry {
       <header class="bar">
         <div>
           <h2>Audit log</h2>
-          <p>Recent staff sessions, order changes, and inventory movements.</p>
+          <p>Sign-ins, sign-outs, and activity across staff and customer accounts.</p>
         </div>
         <button type="button" (click)="load()" [disabled]="loading()">Refresh</button>
       </header>
 
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
-      } @else if (loading()) {
+      }
+      @if (loading() && !entries().length) {
         <p role="status">Loading activity…</p>
-      } @else if (!entries().length) {
+      } @else if (!entries().length && !error()) {
         <p class="panel">No activity recorded yet.</p>
-      } @else {
-        <div class="panel table-wrap" role="region" aria-label="Staff activity" tabindex="0">
+      } @else if (entries().length) {
+        <div class="panel table-wrap" role="region" aria-label="User activity" tabindex="0">
           <table>
             <thead>
               <tr>
                 <th scope="col">Time (PHT)</th>
-                <th scope="col">Staff member</th>
+                <th scope="col">User</th>
                 <th scope="col">Activity</th>
                 <th scope="col">Record</th>
               </tr>
@@ -57,7 +60,8 @@ interface AuditEntry {
                     @switch (entry.area) {
                       @case ('ORDER') { <a [routerLink]="['/orders', entry.recordId]">Order #{{ entry.recordId }}</a> }
                       @case ('INVENTORY') { Product #{{ entry.recordId }} }
-                      @default { Staff session }
+                      @case ('REQUEST') { {{ entry.route }} <small>HTTP {{ entry.statusCode }}</small> }
+                      @default { Account session }
                     }
                   </td>
                 </tr>
@@ -65,6 +69,11 @@ interface AuditEntry {
             </tbody>
           </table>
         </div>
+        @if (nextCursor(); as cursor) {
+          <button type="button" (click)="load(cursor)" [disabled]="loading()">
+            {{ loading() ? 'Loading activity…' : 'Load older activity' }}
+          </button>
+        }
       }
     </section>
   `,
@@ -81,6 +90,7 @@ export class AuditLogPage {
   private readonly api = inject(BusinessApi);
   private readonly destroyRef = inject(DestroyRef);
   readonly entries = signal<AuditEntry[]>([]);
+  readonly nextCursor = signal<string | null>(null);
   readonly loading = signal(false);
   readonly error = signal('');
 
@@ -88,13 +98,14 @@ export class AuditLogPage {
     this.load();
   }
 
-  load(): void {
+  load(before?: string): void {
     if (this.loading()) return;
     this.loading.set(true);
     this.error.set('');
-    this.api.get<AuditEntry[]>('audit-log').pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: ({ data }) => {
-        this.entries.set(data);
+    this.api.get<AuditEntry[]>('audit-log', before ? { before } : {}).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: ({ data, nextCursor }) => {
+        this.entries.update(entries => before ? [...entries, ...data] : data);
+        this.nextCursor.set(nextCursor ?? null);
         this.loading.set(false);
       },
       error: () => {
@@ -105,6 +116,7 @@ export class AuditLogPage {
   }
 
   actionLabel(entry: AuditEntry): string {
+    if (entry.area === 'REQUEST') return entry.action;
     if (entry.area === 'INVENTORY') {
       const labels: Record<string, string> = {
         ADD: 'Stock added', DEDUCT: 'Stock deducted', RESERVE: 'Stock reserved', RELEASE: 'Stock released',

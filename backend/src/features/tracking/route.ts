@@ -1,10 +1,11 @@
 import { Router } from "express";
 import { db } from "../../database/connection.js";
 import { HttpError } from "../../shared/http.js";
+import { identifySession } from "../../shared/authenticate-session.js";
 import { orderSla, slaColumns } from "../delivery/model.js";
 
 const router = Router();
-router.get("/:trackingNumber", async (req, res, next) => {
+router.get("/:trackingNumber", identifySession, async (req, res, next) => {
   try {
     const [orders] = await db.query<any[]>(
       `SELECT ${slaColumns},o.id,o.tracking_number trackingNumber,o.order_status orderStatus,

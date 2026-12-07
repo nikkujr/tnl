@@ -2,16 +2,19 @@ import { addressPartsSchema, formatAddress, formatName, namePartsSchema, storedP
 import bcrypt from "bcryptjs";
 import { createHash, randomBytes } from "node:crypto";
 import { Router } from "express";
+import type { ResultSetHeader } from "mysql2/promise";
 import { z } from "zod";
 import { db } from "../../database/connection.js";
 import { config } from "../../config.js";
 import { authenticate, authorize } from "../../shared/auth.js";
+import { identifySession } from "../../shared/authenticate-session.js";
 import { HttpError, validate } from "../../shared/http.js";
 import { transaction, jsonValue } from "../../shared/transaction.js";
 import { normalizePhPhone } from "../../shared/phone.js";
 import { rateLimit } from "../../shared/rate-limit.js";
 import { enqueue, welcome } from "../automations/events.js";
-import { dummyLoginHash, findCustomerLogin, signCustomer } from "./session.js";
+import { authenticateCustomer, customerLoginSession, dummyLoginHash, findCustomerLogin, signCustomer } from "./session.js";
+import { recordUserActivity } from "../audit-log/activity.js";
 const router = Router(),
   email = z
     .string()
@@ -175,7 +178,7 @@ router.post(
       const chosenPassword = req.body.password
         ? await bcrypt.hash(req.body.password, 12)
         : null;
-      const user = await transaction(async (c) => {
+      const session = await transaction(async (c) => {
         const [tokens] = await c.query<any[]>(
           "SELECT * FROM customer_auth_tokens WHERE token_hash=? AND purpose IN ('REGISTER','INVITE') AND used_at IS NULL AND expires_at>UTC_TIMESTAMP() FOR UPDATE",
           [hash(req.body.token)],
@@ -246,7 +249,7 @@ router.post(
           [t.id],
         );
         if (created) await welcome(c, customer.id);
-        return {
+        const user = {
           id: Number(r.insertId),
           customerId: Number(customer.id),
           email: customer.email,
@@ -254,8 +257,12 @@ router.post(
           role: "CUSTOMER" as const,
           tokenVersion: 0,
         };
+        await recordUserActivity(c, user, "ACCOUNT_ACTIVATED");
+        const token = signCustomer(user);
+        await recordUserActivity(c, user, "SIGNED_IN");
+        return { token, user };
       });
-      res.json({ data: { token: signCustomer(user), user } });
+      res.json({ data: session });
     } catch (e: any) {
       next(
         e.code === "ER_DUP_ENTRY"
@@ -279,12 +286,16 @@ router.post(
       if (!row || !valid) throw new HttpError(401, "Invalid email or password");
       const { password_hash, ...identity } = row;
       const user = { ...identity, role: "CUSTOMER" as const };
-      res.json({ data: { token: signCustomer(user), user } });
+      res.json({ data: await customerLoginSession(user) });
     } catch (e) {
       next(e);
     }
   },
 );
+router.post("/sign-out", authenticateCustomer, rateLimit(20, undefined, req => String(req.customer!.id)), async (req, res) => {
+  await recordUserActivity(db, req.customer!, "SIGNED_OUT");
+  res.sendStatus(204);
+});
 router.post(
   "/forgot-password",
   rateLimit(),
@@ -327,10 +338,17 @@ router.post(
         if (!rows[0])
           throw new HttpError(400, "Reset link is invalid or expired");
         const payload = jsonValue<any>(rows[0].payload);
-        await c.execute(
+        const [updated] = await c.execute<ResultSetHeader>(
           "UPDATE customer_accounts SET password_hash=?,token_version=token_version+1 WHERE id=? AND active=TRUE",
           [passwordHash, payload.accountId],
         );
+        if (updated.affectedRows) {
+          const [[account]] = await c.query<any[]>(
+            "SELECT ca.id,c.full_name fullName FROM customer_accounts ca JOIN customers c ON c.id=ca.customer_id WHERE ca.id=?",
+            [payload.accountId],
+          );
+          await recordUserActivity(c, { ...account, role: "CUSTOMER" }, "PASSWORD_RESET");
+        }
         await c.execute(
           "UPDATE customer_auth_tokens SET used_at=UTC_TIMESTAMP() WHERE email=? AND purpose='RESET' AND used_at IS NULL",
           [rows[0].email],
@@ -345,6 +363,7 @@ router.post(
 router.post(
   "/unsubscribe",
   rateLimit(60),
+  identifySession,
   validation(z.object({ token })),
   async (req, res, next) => {
     try {

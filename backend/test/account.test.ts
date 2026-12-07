@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { randomBytes, createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import mysql from "mysql2/promise";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -583,7 +584,7 @@ test(
         const { data: entries } = await response.json();
         assert.equal(response.status, 200);
         assert.equal(response.headers.get("cache-control"), "no-store");
-        const rows = entries.filter((entry: any) => entry.actorId === "4");
+        const rows = entries.filter((entry: any) => entry.actorId === "4" && entry.area !== "REQUEST");
         assert.equal(rows.length, 6);
         assert(rows.every((entry: any) => entry.actorName === "Audit Agent" && entry.actorRole === "AGENT"));
         assert.deepEqual(rows.filter((entry: any) => entry.area === "SESSION").map((entry: any) => [entry.action, entry.recordId]), [
@@ -593,6 +594,108 @@ test(
         assert(rows.some((entry: any) => entry.area === "INVENTORY" && entry.action === "ADD" && entry.recordId === "901"));
         assert.doesNotMatch(JSON.stringify(rows), /Private .* note|audit-agent@example\.test/);
         assert.deepEqual(entries.map((entry: any) => entry.occurredAt), entries.map((entry: any) => entry.occurredAt).sort().reverse());
+      });
+      await t.test("audit log records customer and delivery sessions and credential-free API activity", async () => {
+        await db.query("INSERT INTO customers(id,full_name,email,phone,address) VALUES(91,'Audit Customer','audit-customer@example.test','09171234567','Audit address')");
+        const activation = randomBytes(32).toString("hex");
+        await db.execute(
+          `INSERT INTO customer_auth_tokens(token_hash,purpose,email,payload,expires_at)
+           VALUES(?,'INVITE','audit-customer@example.test',?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 HOUR))`,
+          [createHash("sha256").update(activation).digest("hex"), JSON.stringify({customerId: 91})],
+        );
+        const activated = await call("/customer-auth/verify", "POST", {token: activation, password: original});
+        const credentials = {email: "audit-customer@example.test", password: original};
+        await call("/auth/sign-in", "POST", credentials);
+        const session = await call("/customer-auth/login", "POST", credentials);
+        assert.equal(session.user.id, activated.user.id);
+
+        await call("/catalog?search=Private-search-phrase", "GET", undefined, session.token);
+        await call("/catalog", "GET", undefined, "malformed-token");
+        await call("/catalog");
+        await call("/tracking/TNL-ACCOUNT-TEST", "GET", undefined, session.token);
+        await call("/customer/preferences", "PATCH", {marketingOptIn: true}, session.token);
+        const unsubscribe = randomBytes(32).toString("hex");
+        await db.execute("UPDATE customers SET unsubscribe_token=? WHERE id=91", [unsubscribe]);
+        await call("/customer-auth/unsubscribe", "POST", {token: unsubscribe}, session.token);
+        await call("/customer/orders/1/delivery", "GET", undefined, session.token, 404);
+        const signOut = await fetch(base + "/customer-auth/sign-out", {
+          method: "POST", headers: {authorization: `Bearer ${session.token}`},
+        });
+        assert.equal(signOut.status, 204);
+        await call("/customer-auth/sign-out", "POST", undefined, staff(2, "AGENT"), 401);
+        const reset = randomBytes(32).toString("hex");
+        await db.execute(
+          `INSERT INTO customer_auth_tokens(token_hash,purpose,email,payload,expires_at)
+           VALUES(?,'RESET','audit-customer@example.test',?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 HOUR))`,
+          [createHash("sha256").update(reset).digest("hex"), JSON.stringify({accountId: session.user.id})],
+        );
+        await call("/customer-auth/reset-password", "POST", {token: reset, password: "Audit-new-pass-456!"});
+
+        await db.execute(
+          "INSERT INTO users(id,email,password_hash,full_name,role) VALUES(5,'audit-delivery@example.test',?,'Audit Delivery','DELIVERY')", [hash],
+        );
+        const delivery = await call("/auth/sign-in", "POST", {email: "audit-delivery@example.test", password: original});
+        await call("/account", "GET", undefined, delivery.token);
+        await call("/auth/logout", "POST", undefined, delivery.token);
+
+        let requests: any[] = [];
+        const deadline = Date.now() + 3000;
+        do {
+          [requests] = await db.execute("SELECT id FROM user_activity_events WHERE actor_id=? AND actor_role='CUSTOMER' AND request_route IS NOT NULL", [session.user.id]);
+          if (requests.length >= 5) break;
+          await delay(30);
+        } while (Date.now() < deadline);
+        assert.equal(requests.length, 5);
+        const [[{version}]] = await db.query("SELECT token_version version FROM users WHERE id=1");
+        const entries = await call("/audit-log", "GET", undefined, staff(1, "ADMIN", version));
+        const customerRows = entries.filter((entry: any) => entry.actorRole === "CUSTOMER" && entry.actorId === String(session.user.id));
+        assert.deepEqual(customerRows.filter((entry: any) => entry.area === "SESSION").map((entry: any) => entry.action), [
+          "PASSWORD_RESET", "SIGNED_OUT", "SIGNED_IN", "SIGNED_IN", "SIGNED_IN", "ACCOUNT_ACTIVATED",
+        ]);
+        assert.deepEqual(customerRows.filter((entry: any) => entry.area === "REQUEST").map((entry: any) => [entry.action, entry.route, entry.statusCode]).sort(), [
+          ["GET", "/api/v1/catalog", 200],
+          ["GET", "/api/v1/customer/orders/:id/delivery", 404],
+          ["GET", "/api/v1/tracking/:trackingNumber", 200],
+          ["PATCH", "/api/v1/customer/preferences", 200],
+          ["POST", "/api/v1/customer-auth/unsubscribe", 200],
+        ]);
+        assert.doesNotMatch(JSON.stringify(customerRows), /Private-search-phrase|TNL-ACCOUNT-TEST|marketingOptIn|Original-pass|audit-customer@example/);
+        assert(!JSON.stringify(customerRows).includes(unsubscribe));
+        const deliveryRows = entries.filter((entry: any) => entry.actorRole === "DELIVERY" && entry.actorId === "5");
+        assert.deepEqual(deliveryRows.filter((entry: any) => entry.area === "SESSION").map((entry: any) => entry.action), ["SIGNED_OUT", "SIGNED_IN"]);
+        assert(deliveryRows.some((entry: any) => entry.area === "REQUEST" && entry.route === "/api/v1/account"));
+      });
+      await t.test("one account cannot use another account's sign-out quota on a shared IP", async () => {
+        const staffOut = (token: string) => fetch(base + "/auth/sign-out", {
+          method: "POST", headers: {authorization: `Bearer ${token}`},
+        });
+        const agent = staff(4, "AGENT", 1);
+        for (let attempt = 0; attempt < 19; attempt++)
+          assert.equal((await staffOut(agent)).status, 204);
+        assert.equal((await staffOut(agent)).status, 429);
+        const [[{version}]] = await db.query("SELECT token_version version FROM users WHERE id=1");
+        assert.equal((await staffOut(staff(1, "ADMIN", version))).status, 204);
+      });
+      await t.test("audit log can page through timestamp ties while newer activity arrives", async () => {
+        const timestamp = "2030-01-01 00:00:00.000";
+        await db.query("INSERT INTO user_activity_events(id,actor_id,actor_name,actor_role,action,created_at) VALUES ?", [
+          Array.from({length: 100}, (_, index) => [80000 + index, 2, "Paged Agent", "AGENT", "SIGNED_IN", timestamp]),
+        ]);
+        await db.execute("INSERT INTO staff_session_events(id,actor_id,actor_name,actor_role,action,created_at) VALUES(80000,2,'Paged Agent','AGENT','SIGNED_IN',?)", [timestamp]);
+        const [[{version}]] = await db.query("SELECT token_version version FROM users WHERE id=1");
+        const token = staff(1, "ADMIN", version);
+        const response = await fetch(base + "/audit-log", {headers: {authorization: `Bearer ${token}`}});
+        assert.equal(response.status, 200);
+        const first = await response.json();
+        assert.equal(first.data.length, 100);
+        assert.equal(first.data.at(-1).id, "ACTIVITY-80000");
+        assert.equal(typeof first.nextCursor, "string");
+        await db.execute("INSERT INTO user_activity_events(id,actor_id,actor_name,actor_role,action,created_at) VALUES(90000,2,'Paged Agent','AGENT','SIGNED_IN',?)", [timestamp]);
+        const next = await call(`/audit-log?before=${encodeURIComponent(first.nextCursor)}`, "GET", undefined, token);
+        assert.equal(next[0].id, "SESSION-80000");
+        const skipped = new Set([...first.data.map((entry: any) => entry.id), "ACTIVITY-90000"]);
+        assert(!next.some((entry: any) => skipped.has(entry.id)));
+        await call("/audit-log?before=2030-01-01T00:00:00.000Z/3/invalid", "GET", undefined, token, 400);
       });
     } finally {
       if (server)

@@ -6,7 +6,7 @@ import { signToken, authenticate, authorize } from "../../shared/auth.js";
 import { HttpError, validate } from "../../shared/http.js";
 import { transaction } from "../../shared/transaction.js";
 import { stopEmployeeLocations } from "../delivery/service.js";
-import { dummyLoginHash, findCustomerLogin, signCustomer } from "../customer-auth/session.js";
+import { customerLoginSession, dummyLoginHash, findCustomerLogin } from "../customer-auth/session.js";
 import { rateLimit } from "../../shared/rate-limit.js";
 import { recordStaffSession } from "../audit-log/session-events.js";
 
@@ -69,14 +69,14 @@ router.post("/sign-in", rateLimit(), validate(schema.extend({
     } else if (customer && customerValid) {
       const { password_hash, ...identity } = customer;
       const user = { ...identity, role: "CUSTOMER" as const };
-      res.json({ data: { token: signCustomer(user), user } });
+      res.json({ data: await customerLoginSession(user) });
     } else {
       throw new HttpError(401, "Invalid email or password");
     }
   } catch (error) { next(error); }
 });
 
-router.post("/sign-out", authenticate, authorize("ADMIN", "AGENT"), rateLimit(), async (req, res) => {
+router.post("/sign-out", authenticate, authorize("ADMIN", "AGENT"), rateLimit(20, undefined, req => String(req.user!.id)), async (req, res) => {
   await recordStaffSession(db, req.user!, "SIGNED_OUT");
   res.sendStatus(204);
 });

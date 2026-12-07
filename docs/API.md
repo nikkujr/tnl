@@ -32,7 +32,9 @@ Delivery employees use this same login with role DELIVERY. `POST /auth/logout` i
 The shared sign-in form uses `POST /auth/sign-in` with `{email,password}`. It returns `{data:{token,user}}` for an active staff account or an active, verified customer account. The returned role determines the destination. Credentials matching both account types return 409 and require a different account password.
 
 Admin and Agent browser sign-out uses authenticated `POST /auth/sign-out`.
-It records the sign-out and returns 204. The browser clears its local session.
+Customer browser sign-out uses `POST /customer-auth/sign-out` with a verified
+customer bearer session. Both endpoints record the sign-out and return 204.
+The browser clears its local session.
 `POST /auth/logout` provides account-wide session revocation.
 
 ## My account
@@ -56,19 +58,27 @@ product count, and low-stock count.
 
 ### `GET /audit-log`
 
-Admin only. Returns the latest 100 staff activity entries, newest first, in
-`data`. Each entry has `id`, `actorId`, `actorName`, `actorRole`, `area`,
-`action`, `recordId`, and `occurredAt`. Identifiers are strings and
-`occurredAt` is an ISO UTC timestamp. `area` is `SESSION`, `ORDER`, or
-`INVENTORY`. Session entries have a null `recordId`. Other entries identify the
-order or product. Responses use `Cache-Control: no-store`.
+Admin only. Returns up to 100 activity entries, newest first, in `data`.
+An opaque `nextCursor` is null at the end. Pass it as `?before=...` to load the
+next page. Invalid cursors return 400. Responses use `Cache-Control: no-store`.
+
+Each entry has `id`, `actorId`, `actorName`, `actorRole`, `area`, `action`,
+`recordId`, `route`, `statusCode`, and `occurredAt`. Identifiers are strings,
+and `occurredAt` is an ISO UTC timestamp. `actorRole` distinguishes customer
+account IDs from staff IDs. `area` is `SESSION`, `ORDER`, `INVENTORY`, or
+`REQUEST`. Order and inventory entries identify the order or product in
+`recordId`. Session and request entries have a null `recordId`.
 
 Run `npm run db:migrate` from `backend` before starting this release.
-Successful staff sign-ins and sign-outs are recorded from this release forward.
-Order and inventory entries come from their existing staff-attributed history.
-Deleting an order under the existing deletion rules removes its history from
-this feed. The feed exposes action codes and record identifiers without order
-notes, request contents, or credentials.
+The log keeps existing staff sessions and reads order and inventory history
+from their source tables. Deleting an order under the existing deletion rules
+removes its earlier order events from this feed. The log also records customer sign-ins, sign-outs, account activation,
+and completed password resets. Completed requests with a verified staff or
+customer identity include the HTTP method as `action`, the route, and the
+response status. Requests use the matched route pattern with numeric record IDs
+where available. Request audit writes run after the response. Automatic refreshes
+from signed-in tabs also produce entries. The log has no automatic retention policy. Query strings,
+bodies, tracking numbers, credentials, and anonymous visits are excluded.
 
 ## Reports
 

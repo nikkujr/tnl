@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import { config } from "../config.js";
 import { HttpError } from "./http.js";
 import { db } from "../database/connection.js";
+import { auditRequest } from "../features/audit-log/activity.js";
 
 export type Role = "ADMIN" | "AGENT" | "DELIVERY";
 export interface SessionUser {
@@ -29,7 +30,7 @@ export const signToken = (user: SessionUser) =>
     >,
   });
 
-export const authenticate: RequestHandler = async (req, _res, next) => {
+export const authenticate: RequestHandler = async (req, res, next) => {
   const token = req.headers.authorization?.replace(/^Bearer\s+/i, "");
   if (!token) return next(new HttpError(401, "Authentication required"));
   try {
@@ -53,6 +54,7 @@ export const authenticate: RequestHandler = async (req, _res, next) => {
       tokenVersion: Number(rows[0].tokenVersion),
       expiresAt: typeof claims.exp === "number" ? claims.exp * 1000 : Date.now(),
     };
+    auditRequest(req, res, req.user);
     next();
   } catch {
     next(new HttpError(401, "Invalid or expired token"));

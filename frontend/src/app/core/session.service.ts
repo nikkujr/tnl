@@ -27,8 +27,8 @@ export class SessionService {
   logout(userInitiated = false): void {
     const role = this.session()?.role;
     if (role === 'DELIVERY') this.api.logout().subscribe({ error: () => {} });
-    else if (userInitiated && (role === 'ADMIN' || role === 'AGENT')) {
-      this.api.signOut().subscribe({ error: () => {} });
+    else if (userInitiated && role) {
+      this.api.signOut(role).subscribe({ error: () => {} });
     }
     sessionStorage.removeItem('tnl_access_token');
     sessionStorage.removeItem('tnl_user');

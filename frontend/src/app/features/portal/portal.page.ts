@@ -318,10 +318,10 @@ export class PortalPage {
       error: (e) => this.fail(e),
     });
   }
-  logout() {
+  logout(userInitiated = true) {
     this.error.set('');
     this.notice.set('');
-    this.sessionService.logout();
+    this.sessionService.logout(userInitiated);
     this.orderRequest?.unsubscribe();
     this.profile.set(null);
     this.orders.set([]);
@@ -333,7 +333,7 @@ export class PortalPage {
   private fail(e: any) {
     this.busy.set(false);
     if (e.status === 401 && this.session()?.role === 'CUSTOMER') {
-      this.logout();
+      this.logout(false);
       this.toast.warn('Your session expired. Sign in again.');
       return;
     }

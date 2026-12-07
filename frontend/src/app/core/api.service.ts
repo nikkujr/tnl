@@ -15,6 +15,7 @@ export interface SessionUser {
 export interface ApiResponse<T> {
   data: T;
   meta?: { page: number; limit: number; total?: number };
+  nextCursor?: string | null;
 }
 export interface Category {
   id: number;
@@ -341,8 +342,9 @@ export class ApiService {
   logout(): Observable<unknown> {
     return this.http.post(`${this.baseUrl}/auth/logout`, {});
   }
-  signOut(): Observable<void> {
-    return this.http.post<void>(`${this.baseUrl}/auth/sign-out`, {});
+  signOut(role: 'ADMIN' | 'AGENT' | 'CUSTOMER'): Observable<void> {
+    const auth = role === 'CUSTOMER' ? 'customer-auth' : 'auth';
+    return this.http.post<void>(`${this.baseUrl}/${auth}/sign-out`, {});
   }
 
   getCustomers(
