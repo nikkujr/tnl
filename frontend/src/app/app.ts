@@ -166,7 +166,7 @@ export class App implements OnInit, OnDestroy {
             label: 'Reports',
             items: ['Daily reports', 'Monthly reports', 'Overall reports', 'Performance'],
           },
-          { label: 'Administration', items: ['Automations', 'Imports', 'Agents', 'Delivery employees', 'Audit log'] },
+          { label: 'Administration', items: ['Automations', 'Imports', 'Agents', 'Delivery employees', 'Access log', 'Audit log'] },
         ]
       : this.session()?.role === 'DELIVERY' ? [{label:'Delivery',items:['My deliveries']}] : [
           { label: 'Workspace', items: ['Overview'] },
@@ -287,6 +287,7 @@ export class App implements OnInit, OnDestroy {
       'Overall reports': 'reports/overall',
       'My deliveries': 'delivery',
       'Delivery employees': 'delivery-employees',
+      'Access log': 'access-log',
       'Audit log': 'audit-log',
     };
     return paths[item] ?? item.toLowerCase();
@@ -522,6 +523,7 @@ export class App implements OnInit, OnDestroy {
           Packages: 'products',
           Requests: 'orders',
           Automations: 'dashboard',
+          'Access log': 'account',
           'Audit log': 'orders',
           Orders: 'orders',
           Customers: 'customers',

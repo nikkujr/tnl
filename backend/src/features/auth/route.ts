@@ -9,6 +9,7 @@ import { stopEmployeeLocations } from "../delivery/service.js";
 import { customerLoginSession, dummyLoginHash, findCustomerLogin } from "../customer-auth/session.js";
 import { rateLimit } from "../../shared/rate-limit.js";
 import { recordStaffSession } from "../audit-log/session-events.js";
+import { logSignInAttempt, recordAccessEvent } from "../audit-log/activity.js";
 
 const router = Router();
 const schema = z.object({
@@ -38,7 +39,7 @@ async function staffSession(record: any) {
   return { token, user };
 }
 
-router.post("/login", validate(schema), async (req, res, next) => {
+router.post("/login", rateLimit(), logSignInAttempt, validate(schema), async (req, res, next) => {
   try {
     const record = await findStaffLogin(req.body.email.toLowerCase());
     if (
@@ -52,7 +53,7 @@ router.post("/login", validate(schema), async (req, res, next) => {
   }
 });
 
-router.post("/sign-in", rateLimit(), validate(schema.extend({
+router.post("/sign-in", rateLimit(), logSignInAttempt, validate(schema.extend({
   body: z.object({ email: z.string().trim().email(), password: z.string().min(8).max(1024) }),
 })), async (req, res, next) => {
   try {
@@ -95,6 +96,7 @@ router.post("/logout", authenticate, async (req, res) => {
       if (req.user!.role === "DELIVERY")
         await stopEmployeeLocations(c, req.user!.id);
       await recordStaffSession(c, req.user!, "SIGNED_OUT");
+      await recordAccessEvent(c, req.user!, "SESSION_REVOKED");
     }
   });
   res.json({ data: { loggedOut: true } });

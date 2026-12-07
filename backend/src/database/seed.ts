@@ -18,9 +18,9 @@ const resetTables = [
   "agent_rewards", "agent_targets", "automation_runs", "domain_events",
   "automation_episodes", "worker_heartbeats", "staff_notifications", "campaign_runs",
   "customer_auth_tokens", "customer_accounts", "customer_order_requests", "order_followups", "order_reviews",
-  "import_rows", "commissions", "delivery_events", "inventory_movements", "order_events",
+  "import_rows", "commissions", "delivery_events", "inventory_movements", "archived_order_audit_events", "order_events",
   "order_items", "order_packages", "orders", "import_batches", "leads", "customers",
-  "package_items", "packages", "products", "categories", "campaigns", "user_activity_events", "staff_session_events", "users",
+  "package_items", "packages", "products", "categories", "campaigns", "access_events", "user_activity_events", "staff_session_events", "users",
 ] as const;
 
 async function insert(c: PoolConnection, sql: string, values: any[]) {

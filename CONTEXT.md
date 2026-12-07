@@ -4,6 +4,10 @@ TNL Track records office and field-agent sales, customer communication, inventor
 
 ## Language
 
+**Access log**: The record of sign-ins, sign-outs, session revocations, and permission denials for staff and customer accounts.
+
+**Audit log**: The record of attributable changes to business records and accounts. It identifies the actor, action, time, and affected record when available.
+
 **Delivery employee**: A staff member responsible for handing over assigned orders. Delivery responsibility is separate from the field agent credited for the sale.
 _Avoid_: Sales agent, courier integration
 

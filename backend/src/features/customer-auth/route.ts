@@ -14,7 +14,7 @@ import { normalizePhPhone } from "../../shared/phone.js";
 import { rateLimit } from "../../shared/rate-limit.js";
 import { enqueue, welcome } from "../automations/events.js";
 import { authenticateCustomer, customerLoginSession, dummyLoginHash, findCustomerLogin, signCustomer } from "./session.js";
-import { recordUserActivity } from "../audit-log/activity.js";
+import { logSignInAttempt, recordUserActivity } from "../audit-log/activity.js";
 const router = Router(),
   email = z
     .string()
@@ -278,6 +278,7 @@ router.post(
 router.post(
   "/login",
   rateLimit(),
+  logSignInAttempt,
   validation(z.object({ email, password })),
   async (req, res, next) => {
     try {

@@ -56,29 +56,39 @@ The Admin Overview uses `period=annual&month=YYYY-MM` for the 12 months ending w
 Returns the role-scoped order counts, recognized paid revenue, total customers,
 product count, and low-stock count.
 
-### `GET /audit-log`
+### `GET /access-log` and `GET /audit-log`
 
-Admin only. Returns up to 100 activity entries, newest first, in `data`.
-An opaque `nextCursor` is null at the end. Pass it as `?before=...` to load the
-next page. Invalid cursors return 400. Responses use `Cache-Control: no-store`.
+Both endpoints require an Admin session and return up to 100 entries, newest
+first, in `data`. Responses use `Cache-Control: no-store`. Pass `nextCursor` as
+`before` with the same filters to load the next page. A null `nextCursor` marks
+the end. Invalid filters or cursors return 400.
 
-Each entry has `id`, `actorId`, `actorName`, `actorRole`, `area`, `action`,
-`recordId`, `route`, `statusCode`, and `occurredAt`. Identifiers are strings,
-and `occurredAt` is an ISO UTC timestamp. `actorRole` distinguishes customer
-account IDs from staff IDs. `area` is `SESSION`, `ORDER`, `INVENTORY`, or
-`REQUEST`. Order and inventory entries identify the order or product in
-`recordId`. Session and request entries have a null `recordId`.
+- `from` and `to` are optional inclusive dates in `YYYY-MM-DD` format, using
+  Asia/Manila time. Either bound may be used on its own.
+- `user` matches a user name by substring or an exact account ID. Include a role
+  in a filter such as `Customer #12` to distinguish accounts that share an ID.
+- `action` matches a substring of the action code or inventory label. For example,
+  `Signed in` matches `SIGNED_IN` and `Stock add` matches `Stock added`.
 
-Run `npm run db:migrate` from `backend` before starting this release.
-The log keeps existing staff sessions and reads order and inventory history
-from their source tables. Deleting an order under the existing deletion rules
-removes its earlier order events from this feed. The log also records customer sign-ins, sign-outs, account activation,
-and completed password resets. Completed requests with a verified staff or
-customer identity include the HTTP method as `action`, the route, and the
-response status. Requests use the matched route pattern with numeric record IDs
-where available. Request audit writes run after the response. Automatic refreshes
-from signed-in tabs also produce entries. The log has no automatic retention policy. Query strings,
-bodies, tracking numbers, credentials, and anonymous visits are excluded.
+Each entry includes `id`, `actorId`, `actorName`, `actorRole`, `area`, `action`,
+`recordId`, `route`, `statusCode`, and `occurredAt`. Identifiers are strings and
+the timestamp is ISO UTC. An unverified sign-in attempt has null actor fields.
+
+Access Log includes staff and customer sessions, sign-in failures, explicit
+account-wide sign-outs, and permission denials (403). Rate-limited requests
+remain in HTTP request logs. Audit Log includes order and inventory events,
+account activation and password resets, and successful non-routine writes.
+When an order is deleted, the deletion and its existing attributed order events
+are archived together in the deletion transaction. Those entries retain their
+IDs and use area `ARCHIVED_ORDER`.
+
+Run `npm run db:migrate` from `backend` before starting this release. Migration
+preserves existing log rows. Business and access history is shown in the
+corresponding view, while routine reads and background writes remain outside
+both admin feeds. Generic write entries retain the method, route, and status.
+The application log stores recorded route patterns and numeric record IDs where
+available. Query strings, request bodies, tracking numbers, and credentials are
+excluded.
 
 ## Reports
 

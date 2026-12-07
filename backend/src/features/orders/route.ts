@@ -664,6 +664,16 @@ router.delete(
         );
         if (requests.length)
           throw new HttpError(409, "Customer request orders must be retained");
+        await c.execute(
+          "INSERT INTO order_events(order_id,actor_id,type,message) VALUES(?,?,'DELETED','Order deleted')",
+          [id, req.user!.id],
+        );
+        await c.execute(
+          `INSERT INTO archived_order_audit_events(id,order_id,actor_id,actor_name,actor_role,action,created_at)
+           SELECT e.id,e.order_id,e.actor_id,u.full_name,u.role,e.type,e.created_at
+           FROM order_events e JOIN users u ON u.id=e.actor_id WHERE e.order_id=?`,
+          [id],
+        );
         await c.execute("DELETE FROM order_events WHERE order_id=?", [id]);
         await c.execute("DELETE FROM orders WHERE id=?", [id]);
       });

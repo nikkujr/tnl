@@ -4,6 +4,7 @@ import { config } from "../config.js";
 import { HttpError } from "./http.js";
 import { db } from "../database/connection.js";
 import { auditRequest } from "../features/audit-log/activity.js";
+import { authenticateCustomer } from "../features/customer-auth/session.js";
 
 export type Role = "ADMIN" | "AGENT" | "DELIVERY";
 export interface SessionUser {
@@ -36,9 +37,15 @@ export const authenticate: RequestHandler = async (req, res, next) => {
   try {
     const claims = jwt.verify(token, config.JWT_SECRET, {
       algorithms: ["HS256"],
-    }) as SessionUser & jwt.JwtPayload;
-    if (!["ADMIN", "AGENT", "DELIVERY"].includes(claims.role))
-      return next(new HttpError(403, "Staff access required"));
+    }) as jwt.JwtPayload & { id: number; role: string; tokenVersion?: number };
+    if (!["ADMIN", "AGENT", "DELIVERY"].includes(claims.role)) {
+      const denied = new HttpError(403, "Staff access required");
+      if (claims.role === "CUSTOMER") {
+        // Verify the customer session before attributing the denial to an account.
+        return authenticateCustomer(req, res, () => next(denied));
+      }
+      return next(denied);
+    }
     const [rows] = await db.query<any[]>(
       "SELECT id,email,full_name,role,token_version tokenVersion FROM users WHERE id=? AND active=TRUE AND role=?",
       [claims.id, claims.role],

@@ -6,10 +6,8 @@ import { termsRevision } from "./terms.js";
 import { config } from "../../config.js";
 import { HttpError } from "../../shared/http.js";
 import { rateLimit } from "../../shared/rate-limit.js";
-import { identifySession } from "../../shared/authenticate-session.js";
 import { searchAddresses } from "../delivery/geocoding.js";
 const router = Router();
-router.use(identifySession);
 
 const addressQuery = z.object({ query: z.string().trim().min(3).max(200) }).strict();
 router.post("/address-search", rateLimit(30, 60000), async (req, res) => {
